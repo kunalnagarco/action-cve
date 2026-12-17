@@ -1,0 +1,181 @@
+# Smoke test: sends this repository's real Dependabot alerts to each real
+# destination that has secrets configured, using the action built from `ref`.
+# Use it to check a branch before merging changes to a destination.
+#
+# Trigger: manual only (Actions tab > Smoke test destinations > Run workflow,
+# or `gh workflow run smoke-test.yml -f ref=<branch>`).
+#
+# This sends real messages. Point the secrets at test channels and test
+# services, not production on-call rotations.
+#
+# Secrets (a destination is skipped when its secrets are missing):
+#   PERSONAL_ACCESS_TOKEN          required; reads this repo's Dependabot alerts
+#   SLACK_WEBHOOK                  Slack
+#   MICROSOFT_TEAMS_WEBHOOK        Microsoft Teams (a Workflows webhook URL)
+#   PAGER_DUTY_INTEGRATION_KEY     PagerDuty
+#   ZENDUTY_INTEGRATION_KEY        Zenduty
+#   ZENDUTY_API_KEY, ZENDUTY_SERVICE_ID, ZENDUTY_ESCALATION_POLICY_ID
+#                                  Zenduty, deprecated API
+#   EMAIL_FROM, EMAIL_BCC_LIST     email, plus either SMTP or SES below
+#   EMAIL_TRANSPORT_SMTP_USER, EMAIL_TRANSPORT_SMTP_PASSWORD
+#                                  SMTP (host and port use the action defaults)
+#   AWS_SES_REGION, AWS_SES_ACCESS_KEY_ID, AWS_SES_SECRET_ACCESS_KEY
+#                                  SES
+#
+# Failure checks need no destination secrets. They send to PagerDuty and
+# Zenduty with invalid keys and pass only if the action reports the
+# rejection. Both services already fail the action on an invalid key, so
+# these guard against regressions. They don't cover PagerDuty's JSON error
+# responses (for example an invalid event), which a real key is needed for.
+
+name: Smoke test destinations
+
+on:
+  workflow_dispatch:
+    inputs:
+      ref:
+        description: Branch, tag or commit to build the action from
+        default: main
+      count:
+        description: Alerts to send. Above 20 exercises the Teams split; Slack fails above 48.
+        default: '30'
+      real_destinations:
+        description: Send to every destination that has secrets
+        type: boolean
+        default: true
+      failure_checks:
+        description: Check that rejections from PagerDuty and Zenduty fail the action
+        type: boolean
+        default: true
+
+concurrency:
+  group: smoke-test
+
+jobs:
+  smoke-test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+    env:
+      HAS_SLACK: ${{ secrets.SLACK_WEBHOOK != '' }}
+      HAS_TEAMS: ${{ secrets.MICROSOFT_TEAMS_WEBHOOK != '' }}
+      HAS_PAGER_DUTY: ${{ secrets.PAGER_DUTY_INTEGRATION_KEY != '' }}
+      HAS_ZENDUTY: ${{ secrets.ZENDUTY_INTEGRATION_KEY != '' }}
+      HAS_ZENDUTY_API: ${{ secrets.ZENDUTY_API_KEY != '' && secrets.ZENDUTY_SERVICE_ID != '' && secrets.ZENDUTY_ESCALATION_POLICY_ID != '' }}
+      HAS_EMAIL: ${{ secrets.EMAIL_FROM != '' && secrets.EMAIL_BCC_LIST != '' }}
+      HAS_SMTP: ${{ secrets.EMAIL_TRANSPORT_SMTP_USER != '' && secrets.EMAIL_TRANSPORT_SMTP_PASSWORD != '' }}
+      HAS_SES: ${{ secrets.AWS_SES_REGION != '' && secrets.AWS_SES_ACCESS_KEY_ID != '' && secrets.AWS_SES_SECRET_ACCESS_KEY != '' }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ inputs.ref }}
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: .nvmrc
+      - name: Install dependencies
+        run: yarn install --immutable
+      # `uses: ./` runs dist, so rebuild it from the checked-out source
+      - name: Build the action
+        run: yarn build && yarn package
+
+      # Each destination is its own step so its result shows separately.
+      # `!cancelled()` keeps later destinations running after one fails.
+      - name: Slack
+        if: ${{ !cancelled() && inputs.real_destinations && env.HAS_SLACK == 'true' }}
+        uses: ./
+        with:
+          token: ${{ secrets.PERSONAL_ACCESS_TOKEN }}
+          count: ${{ inputs.count }}
+          slack_webhook: ${{ secrets.SLACK_WEBHOOK }}
+      - name: Microsoft Teams
+        if: ${{ !cancelled() && inputs.real_destinations && env.HAS_TEAMS == 'true' }}
+        uses: ./
+        with:
+          token: ${{ secrets.PERSONAL_ACCESS_TOKEN }}
+          count: ${{ inputs.count }}
+          microsoft_teams_webhook: ${{ secrets.MICROSOFT_TEAMS_WEBHOOK }}
+      - name: PagerDuty
+        if: ${{ !cancelled() && inputs.real_destinations && env.HAS_PAGER_DUTY == 'true' }}
+        uses: ./
+        with:
+          token: ${{ secrets.PERSONAL_ACCESS_TOKEN }}
+          count: ${{ inputs.count }}
+          pager_duty_integration_key: ${{ secrets.PAGER_DUTY_INTEGRATION_KEY }}
+      - name: Zenduty
+        if: ${{ !cancelled() && inputs.real_destinations && env.HAS_ZENDUTY == 'true' }}
+        uses: ./
+        with:
+          token: ${{ secrets.PERSONAL_ACCESS_TOKEN }}
+          count: ${{ inputs.count }}
+          zenduty_integration_key: ${{ secrets.ZENDUTY_INTEGRATION_KEY }}
+      - name: Zenduty (deprecated API)
+        if: ${{ !cancelled() && inputs.real_destinations && env.HAS_ZENDUTY_API == 'true' }}
+        uses: ./
+        with:
+          token: ${{ secrets.PERSONAL_ACCESS_TOKEN }}
+          count: ${{ inputs.count }}
+          zenduty_api_key: ${{ secrets.ZENDUTY_API_KEY }}
+          zenduty_service_id: ${{ secrets.ZENDUTY_SERVICE_ID }}
+          zenduty_escalation_policy_id: ${{ secrets.ZENDUTY_ESCALATION_POLICY_ID }}
+      - name: Email (SMTP)
+        if: ${{ !cancelled() && inputs.real_destinations && env.HAS_EMAIL == 'true' && env.HAS_SMTP == 'true' }}
+        uses: ./
+        with:
+          token: ${{ secrets.PERSONAL_ACCESS_TOKEN }}
+          count: ${{ inputs.count }}
+          email_from: ${{ secrets.EMAIL_FROM }}
+          email_list: ${{ secrets.EMAIL_BCC_LIST }}
+          email_subject: action-cve smoke test (${{ inputs.ref }})
+          email_transport_smtp_user: ${{ secrets.EMAIL_TRANSPORT_SMTP_USER }}
+          email_transport_smtp_password: ${{ secrets.EMAIL_TRANSPORT_SMTP_PASSWORD }}
+      - name: Email (SES)
+        if: ${{ !cancelled() && inputs.real_destinations && env.HAS_EMAIL == 'true' && env.HAS_SES == 'true' }}
+        uses: ./
+        with:
+          token: ${{ secrets.PERSONAL_ACCESS_TOKEN }}
+          count: ${{ inputs.count }}
+          email_from: ${{ secrets.EMAIL_FROM }}
+          email_list: ${{ secrets.EMAIL_BCC_LIST }}
+          email_subject: action-cve smoke test (${{ inputs.ref }})
+          email_transport_ses_region: ${{ secrets.AWS_SES_REGION }}
+          email_transport_ses_access_key_id: ${{ secrets.AWS_SES_ACCESS_KEY_ID }}
+          email_transport_ses_secret_access_key: ${{ secrets.AWS_SES_SECRET_ACCESS_KEY }}
+
+      # These steps are expected to fail; the check below fails the job if
+      # either of them succeeded, meaning a rejection went unreported.
+      - name: PagerDuty with an invalid key (should fail)
+        id: pager_duty_invalid
+        if: ${{ !cancelled() && inputs.failure_checks }}
+        continue-on-error: true
+        uses: ./
+        with:
+          token: ${{ secrets.PERSONAL_ACCESS_TOKEN }}
+          count: 1
+          pager_duty_integration_key: smoke-test-invalid-key
+      - name: Zenduty with an invalid key (should fail)
+        id: zenduty_invalid
+        if: ${{ !cancelled() && inputs.failure_checks }}
+        continue-on-error: true
+        uses: ./
+        with:
+          token: ${{ secrets.PERSONAL_ACCESS_TOKEN }}
+          count: 1
+          zenduty_integration_key: 00000000-0000-0000-0000-000000000000
+      - name: Check that rejections were reported
+        if: ${{ !cancelled() && inputs.failure_checks }}
+        env:
+          PAGER_DUTY: ${{ steps.pager_duty_invalid.outcome }}
+          ZENDUTY: ${{ steps.zenduty_invalid.outcome }}
+        run: |
+          status=0
+          for result in "PagerDuty=$PAGER_DUTY" "Zenduty=$ZENDUTY"; do
+            if [ "${result#*=}" = failure ]; then
+              echo "${result%%=*}: rejection reported"
+            else
+              echo "::error::${result%%=*}: the invalid key was not reported as a failure (outcome: ${result#*=})"
+              status=1
+            fi
+          done
+          exit "$status"

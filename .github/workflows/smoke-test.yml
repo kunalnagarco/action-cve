@@ -23,7 +23,10 @@
 #                                  SES
 #
 # Failure checks need no destination secrets. They send to PagerDuty and
-# Zenduty with invalid keys and pass only if the action reports the rejection.
+# Zenduty with invalid keys and pass only if the action reports the
+# rejection. Both services already fail the action on an invalid key, so
+# these guard against regressions. They don't cover PagerDuty's JSON error
+# responses (for example an invalid event), which a real key is needed for.
 
 name: Smoke test destinations
 

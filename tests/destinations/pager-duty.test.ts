@@ -4,7 +4,7 @@ import { ACTION_ICON, ACTION_SHORT_SUMMARY, ACTION_URL } from '../../src/constan
 import { Alert } from '../../src/entities'
 import { sendAlertsToPagerDuty } from '../../src/destinations/pager-duty'
 
-const mockEvent = vi.hoisted(() => vi.fn().mockResolvedValue(undefined))
+const mockEvent = vi.hoisted(() => vi.fn().mockResolvedValue({ ok: true, status: 202, data: { status: 'success' } }))
 
 vi.mock('@pagerduty/pdjs', () => ({
   event: mockEvent,
@@ -56,5 +56,16 @@ describe('sendAlertsToPagerDuty', () => {
       alt: ACTION_SHORT_SUMMARY,
       href: ACTION_URL,
     })
+  })
+
+  it('rejects when PagerDuty responds with an error status', async () => {
+    mockEvent.mockResolvedValueOnce({
+      ok: false,
+      status: 400,
+      data: { status: 'invalid event', errors: ["'routing_key' is invalid"] },
+    })
+    await expect(sendAlertsToPagerDuty('bad-key', [mockAlert])).rejects.toThrow(
+      /HTTP 400.*'routing_key' is invalid/,
+    )
   })
 })

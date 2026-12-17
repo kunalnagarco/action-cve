@@ -148,7 +148,7 @@ These apply to v1.17.6.
 - **The Slack message may say only 30 alerts were sent.** All of them are sent; ignore the note.
 - **Organization messages name one repository in the heading.** The total covers every repository, and each alert lists its own.
 - **One failing destination stops the ones after it.** The order is Teams, Slack, PagerDuty, Zenduty, email. An invalid Slack URL is the exception: the run is marked as failed but continues.
-- **PagerDuty rejections are not reported.** The run passes even if PagerDuty refuses the event, so check that your first alert arrives.
+- **Some PagerDuty rejections are not reported.** An invalid routing key fails the run, but if PagerDuty rejects the event itself, the run still passes. Check that your first alert arrives.
 
 ## Troubleshooting
 

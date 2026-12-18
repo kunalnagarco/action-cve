@@ -15,7 +15,7 @@
 #   PERSONAL_ACCESS_TOKEN          required; reads this repo's Dependabot alerts
 #   SLACK_WEBHOOK                  Slack
 #   MICROSOFT_TEAMS_WEBHOOK        Microsoft Teams (a Workflows webhook URL)
-#   (none)                         Microsoft Teams offline, Zenduty offline:
+#   (none)                         Microsoft Teams, Zenduty and email offline:
 #                                  see below
 #   PAGER_DUTY_INTEGRATION_KEY     PagerDuty
 #   ZENDUTY_INTEGRATION_KEY        Zenduty
@@ -41,6 +41,12 @@
 #                    with fake credentials; zenduty-offline.mjs checks each
 #                    request's address, credentials and required fields, and
 #                    that the summary lists every alert.
+#   email-offline    SMTP goes to a local mail server (smtp-receiver.mjs)
+#                    through the host and port inputs; SES goes to the local
+#                    server through the AWS SDK's AWS_ENDPOINT_URL_SESV2.
+#                    email-offline.mjs checks the sender, the recipients (in
+#                    the envelope only), the subject, one table row per alert,
+#                    and the SMTP login or SES signing key.
 #
 # Failure checks need no destination secrets. They send to PagerDuty and
 # Zenduty with invalid keys and pass only if the action reports the
@@ -63,7 +69,7 @@ on:
         description: >-
           all, none, or a comma-separated list of slack, teams,
           teams-offline, pagerduty, zenduty, zenduty-api, zenduty-offline,
-          email-smtp, email-ses
+          email-smtp, email-ses, email-offline
         default: all
       failure_checks:
         description: Check that rejections from PagerDuty and Zenduty fail the action
@@ -93,6 +99,15 @@ jobs:
       ZENDUTY_OFFLINE_API_KEY: smoke-test-offline-api-key
       ZENDUTY_OFFLINE_SERVICE_ID: 00000000-0000-4000-8000-000000000002
       ZENDUTY_OFFLINE_ESCALATION_POLICY_ID: 00000000-0000-4000-8000-000000000003
+      # Fake settings for the offline email check; nothing leaves the runner
+      EMAIL_OFFLINE_FROM: smoke-test@example.com
+      EMAIL_OFFLINE_LIST: first@example.com,second@example.com
+      EMAIL_OFFLINE_SUBJECT: action-cve smoke test (offline)
+      EMAIL_OFFLINE_SMTP_USER: smoke-test-user
+      EMAIL_OFFLINE_SMTP_PASSWORD: smoke-test-password
+      EMAIL_OFFLINE_SES_REGION: eu-west-1
+      EMAIL_OFFLINE_SES_ACCESS_KEY_ID: AKIASMOKETESTOFFLINE
+      EMAIL_OFFLINE_SES_SECRET_ACCESS_KEY: smoke-test-secret
     steps:
       # Runs first so a typo fails the run before anything is built or sent.
       - name: Pick destinations
@@ -100,7 +115,7 @@ jobs:
         env:
           DESTINATIONS: ${{ inputs.destinations }}
         run: |
-          all="slack teams teams-offline pagerduty zenduty zenduty-api zenduty-offline email-smtp email-ses"
+          all="slack teams teams-offline pagerduty zenduty zenduty-api zenduty-offline email-smtp email-ses email-offline"
           requested=$(printf '%s' "$DESTINATIONS" | tr '[:upper:]' '[:lower:]' | tr -d '[:space:]')
           case "$requested" in
             all) selected="$all" ;;
@@ -112,7 +127,7 @@ jobs:
             case "$1" in
               slack) [ "$HAS_SLACK" = true ] ;;
               teams) [ "$HAS_TEAMS" = true ] ;;
-              teams-offline | zenduty-offline) true ;;
+              teams-offline | zenduty-offline | email-offline) true ;;
               pagerduty) [ "$HAS_PAGER_DUTY" = true ] ;;
               zenduty) [ "$HAS_ZENDUTY" = true ] ;;
               zenduty-api) [ "$HAS_ZENDUTY_API" = true ] ;;
@@ -157,7 +172,7 @@ jobs:
       # `ref` may predate the offline check scripts, so take them from the
       # commit this workflow runs from.
       - name: Check out smoke test scripts
-        if: ${{ steps.pick.outputs.teams_offline == 'true' || steps.pick.outputs.zenduty_offline == 'true' }}
+        if: ${{ steps.pick.outputs.teams_offline == 'true' || steps.pick.outputs.zenduty_offline == 'true' || steps.pick.outputs.email_offline == 'true' }}
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: ${{ github.sha }}
@@ -302,6 +317,71 @@ jobs:
           email_transport_ses_region: ${{ secrets.AWS_SES_REGION }}
           email_transport_ses_access_key_id: ${{ secrets.AWS_SES_ACCESS_KEY_ID }}
           email_transport_ses_secret_access_key: ${{ secrets.AWS_SES_SECRET_ACCESS_KEY }}
+      - name: Email (offline) - start receivers
+        id: email_offline_receivers
+        if: ${{ !cancelled() && steps.pick.outputs.email_offline == 'true' }}
+        run: |
+          tools=.smoke-test-tools/.github/smoke-test
+          node "$tools/smtp-receiver.mjs" 2525 "$RUNNER_TEMP/email-offline-smtp.jsonl" \
+            > "$RUNNER_TEMP/email-offline-smtp-receiver.log" 2>&1 &
+          node "$tools/receiver.mjs" 8789 "$RUNNER_TEMP/email-offline-ses.jsonl" \
+            > "$RUNNER_TEMP/email-offline-ses-receiver.log" 2>&1 &
+          for _ in $(seq 50); do
+            if (exec 3<> /dev/tcp/127.0.0.1/2525) 2> /dev/null &&
+              curl -sf http://127.0.0.1:8789/ready > /dev/null; then
+              exit 0
+            fi
+            sleep 0.2
+          done
+          echo "::error::The offline email receivers did not start"
+          exit 1
+      - name: Email (offline, SMTP)
+        if: ${{ !cancelled() && steps.email_offline_receivers.outcome == 'success' }}
+        uses: ./
+        with:
+          token: ${{ secrets.PERSONAL_ACCESS_TOKEN }}
+          count: ${{ inputs.count }}
+          email_from: ${{ env.EMAIL_OFFLINE_FROM }}
+          email_list: ${{ env.EMAIL_OFFLINE_LIST }}
+          email_subject: ${{ env.EMAIL_OFFLINE_SUBJECT }}
+          email_transport_smtp_host: 127.0.0.1
+          email_transport_smtp_port: 2525
+          email_transport_smtp_user: ${{ env.EMAIL_OFFLINE_SMTP_USER }}
+          email_transport_smtp_password: ${{ env.EMAIL_OFFLINE_SMTP_PASSWORD }}
+      # The AWS SDK sends SES requests to AWS_ENDPOINT_URL_SESV2 when it is set
+      - name: Email (offline, SES)
+        if: ${{ !cancelled() && steps.email_offline_receivers.outcome == 'success' }}
+        uses: ./
+        env:
+          AWS_ENDPOINT_URL_SESV2: http://127.0.0.1:8789
+        with:
+          token: ${{ secrets.PERSONAL_ACCESS_TOKEN }}
+          count: ${{ inputs.count }}
+          email_from: ${{ env.EMAIL_OFFLINE_FROM }}
+          email_list: ${{ env.EMAIL_OFFLINE_LIST }}
+          email_subject: ${{ env.EMAIL_OFFLINE_SUBJECT }}
+          email_transport_ses_region: ${{ env.EMAIL_OFFLINE_SES_REGION }}
+          email_transport_ses_access_key_id: ${{ env.EMAIL_OFFLINE_SES_ACCESS_KEY_ID }}
+          email_transport_ses_secret_access_key: ${{ env.EMAIL_OFFLINE_SES_SECRET_ACCESS_KEY }}
+      # The email doesn't state its alert count, so ask GitHub the same
+      # question the action asks: open alerts, up to `count`.
+      - name: Email (offline) - check messages
+        if: ${{ !cancelled() && steps.email_offline_receivers.outcome == 'success' }}
+        env:
+          GH_TOKEN: ${{ secrets.PERSONAL_ACCESS_TOKEN }}
+          COUNT: ${{ inputs.count }}
+          EXPECTED_FROM: ${{ env.EMAIL_OFFLINE_FROM }}
+          EXPECTED_RECIPIENTS: ${{ env.EMAIL_OFFLINE_LIST }}
+          EXPECTED_SUBJECT: ${{ env.EMAIL_OFFLINE_SUBJECT }}
+          EXPECTED_SMTP_USER: ${{ env.EMAIL_OFFLINE_SMTP_USER }}
+          EXPECTED_SMTP_PASSWORD: ${{ env.EMAIL_OFFLINE_SMTP_PASSWORD }}
+          EXPECTED_SES_REGION: ${{ env.EMAIL_OFFLINE_SES_REGION }}
+          EXPECTED_SES_ACCESS_KEY_ID: ${{ env.EMAIL_OFFLINE_SES_ACCESS_KEY_ID }}
+        run: |
+          EXPECTED_ALERTS=$(gh api "repos/$GITHUB_REPOSITORY/dependabot/alerts?state=open&per_page=$COUNT" --jq length)
+          export EXPECTED_ALERTS
+          node .smoke-test-tools/.github/smoke-test/email-offline.mjs \
+            "$RUNNER_TEMP/email-offline-smtp.jsonl" "$RUNNER_TEMP/email-offline-ses.jsonl"
 
       # These steps are expected to fail; the check below fails the job if
       # either of them succeeded, meaning a rejection went unreported.

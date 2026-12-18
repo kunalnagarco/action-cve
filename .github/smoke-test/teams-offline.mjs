@@ -116,6 +116,7 @@ const checkMessage = (record, index, errors) => {
  * @returns {boolean} true if every check passed
  */
 const check = (logFile) => {
+  /** @type {RecordedRequest[]} */
   const records = readRecords(logFile)
   if (records.length === 0) {
     console.log('::error::Teams (offline): the action sent no messages')

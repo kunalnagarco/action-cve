@@ -201,6 +201,7 @@ const check = (logFile) => {
     escalationPolicyId: requireEnv('EXPECTED_ESCALATION_POLICY_ID'),
   }
 
+  /** @type {RecordedRequest[]} */
   const records = readRecords(logFile)
   /** @type {string[]} */
   const errors = []

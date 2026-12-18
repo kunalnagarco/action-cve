@@ -1,5 +1,12 @@
 # Changelog
 
+## [2.0.1](https://github.com/kunalnagarco/action-cve/compare/v2.0.0...v2.0.1) (2026-12-18)
+
+
+### Bug Fixes
+
+* stop alerts from being silently dropped ([#231](https://github.com/kunalnagarco/action-cve/issues/231)) ([f9a2819](https://github.com/kunalnagarco/action-cve/commit/f9a281980e70431a0ea1312969e85c47ce70a936)), closes [#187](https://github.com/kunalnagarco/action-cve/issues/187) [#233](https://github.com/kunalnagarco/action-cve/issues/233) [#74](https://github.com/kunalnagarco/action-cve/issues/74) [#137](https://github.com/kunalnagarco/action-cve/issues/137)
+
 ## [2.0.0](https://github.com/kunalnagarco/action-cve/compare/v1.17.6...v2.0.0) (2026-12-18)
 
 

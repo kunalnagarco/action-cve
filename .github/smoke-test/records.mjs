@@ -18,10 +18,21 @@ import { readFileSync } from 'node:fs'
  */
 
 /**
+ * One message as smtp-receiver.mjs recorded it.
+ *
+ * @typedef {object} SmtpRecord
+ * @property {{ user: string, pass: string } | null} auth credentials given, if any
+ * @property {string | null} mailFrom envelope sender (MAIL FROM)
+ * @property {string[]} rcptTo envelope recipients (RCPT TO)
+ * @property {string} message the message as sent, headers and body
+ */
+
+/**
  * Reads a receiver log. A missing or empty log gives an empty list.
  *
+ * @template {RecordedRequest | SmtpRecord} T
  * @param {string} logFile
- * @returns {RecordedRequest[]}
+ * @returns {T[]} records of the type the caller's receiver writes
  */
 export const readRecords = (logFile) => {
   let text

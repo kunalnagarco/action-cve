@@ -3,12 +3,15 @@
 # Use it to check a branch before merging changes to a destination.
 #
 # Trigger: manual only (Actions tab > Smoke test destinations > Run workflow,
-# or `gh workflow run smoke-test.yml -f ref=<branch>`).
+# or `gh workflow run smoke-test.yml -f ref=<branch>`). To test some
+# destinations only, add `-f destinations=slack,teams`; `none` runs only the
+# failure checks.
 #
 # This sends real messages. Point the secrets at test channels and test
 # services, not production on-call rotations.
 #
-# Secrets (a destination is skipped when its secrets are missing):
+# Secrets. With `destinations: all`, a destination whose secrets are missing
+# is skipped; a destination named in a list fails the run instead.
 #   PERSONAL_ACCESS_TOKEN          required; reads this repo's Dependabot alerts
 #   SLACK_WEBHOOK                  Slack
 #   MICROSOFT_TEAMS_WEBHOOK        Microsoft Teams (a Workflows webhook URL)
@@ -39,10 +42,11 @@ on:
       count:
         description: Alerts to send. Above 20 exercises the Teams split; Slack fails above 48.
         default: '30'
-      real_destinations:
-        description: Send to every destination that has secrets
-        type: boolean
-        default: true
+      destinations:
+        description: >-
+          all, none, or a comma-separated list of slack, teams, pagerduty,
+          zenduty, zenduty-api, email-smtp, email-ses
+        default: all
       failure_checks:
         description: Check that rejections from PagerDuty and Zenduty fail the action
         type: boolean
@@ -67,6 +71,61 @@ jobs:
       HAS_SMTP: ${{ secrets.EMAIL_TRANSPORT_SMTP_USER != '' && secrets.EMAIL_TRANSPORT_SMTP_PASSWORD != '' }}
       HAS_SES: ${{ secrets.AWS_SES_REGION != '' && secrets.AWS_SES_ACCESS_KEY_ID != '' && secrets.AWS_SES_SECRET_ACCESS_KEY != '' }}
     steps:
+      # Runs first so a typo fails the run before anything is built or sent.
+      - name: Pick destinations
+        id: pick
+        env:
+          DESTINATIONS: ${{ inputs.destinations }}
+        run: |
+          all="slack teams pagerduty zenduty zenduty-api email-smtp email-ses"
+          requested=$(printf '%s' "$DESTINATIONS" | tr '[:upper:]' '[:lower:]' | tr -d '[:space:]')
+          case "$requested" in
+            all) selected="$all" ;;
+            none | '') selected='' ;;
+            *) selected=$(printf '%s' "$requested" | tr ',' ' ') ;;
+          esac
+
+          has_secrets() {
+            case "$1" in
+              slack) [ "$HAS_SLACK" = true ] ;;
+              teams) [ "$HAS_TEAMS" = true ] ;;
+              pagerduty) [ "$HAS_PAGER_DUTY" = true ] ;;
+              zenduty) [ "$HAS_ZENDUTY" = true ] ;;
+              zenduty-api) [ "$HAS_ZENDUTY_API" = true ] ;;
+              email-smtp) [ "$HAS_EMAIL" = true ] && [ "$HAS_SMTP" = true ] ;;
+              email-ses) [ "$HAS_EMAIL" = true ] && [ "$HAS_SES" = true ] ;;
+            esac
+          }
+
+          status=0
+          for name in $selected; do
+            case " $all " in
+              *" $name "*) ;;
+              *)
+                echo "::error::Unknown destination '$name'. Use all, none, or a comma-separated list of: ${all// /, }"
+                status=1
+                continue
+                ;;
+            esac
+            # Only a named destination fails here; `all` skips missing secrets.
+            if [ "$requested" != all ] && ! has_secrets "$name"; then
+              echo "::error::$name was requested but its secrets are not set"
+              status=1
+            fi
+          done
+          [ "$status" -eq 0 ] || exit 1
+
+          for name in $all; do
+            case " $selected " in
+              *" $name "*) run=true ;;
+              *) run=false ;;
+            esac
+            if [ "$run" = true ] && ! has_secrets "$name"; then
+              run=false
+            fi
+            echo "${name//-/_}=$run" >> "$GITHUB_OUTPUT"
+            echo "$name: $run"
+          done
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: ${{ inputs.ref }}
@@ -83,35 +142,35 @@ jobs:
       # Each destination is its own step so its result shows separately.
       # `!cancelled()` keeps later destinations running after one fails.
       - name: Slack
-        if: ${{ !cancelled() && inputs.real_destinations && env.HAS_SLACK == 'true' }}
+        if: ${{ !cancelled() && steps.pick.outputs.slack == 'true' }}
         uses: ./
         with:
           token: ${{ secrets.PERSONAL_ACCESS_TOKEN }}
           count: ${{ inputs.count }}
           slack_webhook: ${{ secrets.SLACK_WEBHOOK }}
       - name: Microsoft Teams
-        if: ${{ !cancelled() && inputs.real_destinations && env.HAS_TEAMS == 'true' }}
+        if: ${{ !cancelled() && steps.pick.outputs.teams == 'true' }}
         uses: ./
         with:
           token: ${{ secrets.PERSONAL_ACCESS_TOKEN }}
           count: ${{ inputs.count }}
           microsoft_teams_webhook: ${{ secrets.MICROSOFT_TEAMS_WEBHOOK }}
       - name: PagerDuty
-        if: ${{ !cancelled() && inputs.real_destinations && env.HAS_PAGER_DUTY == 'true' }}
+        if: ${{ !cancelled() && steps.pick.outputs.pagerduty == 'true' }}
         uses: ./
         with:
           token: ${{ secrets.PERSONAL_ACCESS_TOKEN }}
           count: ${{ inputs.count }}
           pager_duty_integration_key: ${{ secrets.PAGER_DUTY_INTEGRATION_KEY }}
       - name: Zenduty
-        if: ${{ !cancelled() && inputs.real_destinations && env.HAS_ZENDUTY == 'true' }}
+        if: ${{ !cancelled() && steps.pick.outputs.zenduty == 'true' }}
         uses: ./
         with:
           token: ${{ secrets.PERSONAL_ACCESS_TOKEN }}
           count: ${{ inputs.count }}
           zenduty_integration_key: ${{ secrets.ZENDUTY_INTEGRATION_KEY }}
       - name: Zenduty (deprecated API)
-        if: ${{ !cancelled() && inputs.real_destinations && env.HAS_ZENDUTY_API == 'true' }}
+        if: ${{ !cancelled() && steps.pick.outputs.zenduty_api == 'true' }}
         uses: ./
         with:
           token: ${{ secrets.PERSONAL_ACCESS_TOKEN }}
@@ -120,7 +179,7 @@ jobs:
           zenduty_service_id: ${{ secrets.ZENDUTY_SERVICE_ID }}
           zenduty_escalation_policy_id: ${{ secrets.ZENDUTY_ESCALATION_POLICY_ID }}
       - name: Email (SMTP)
-        if: ${{ !cancelled() && inputs.real_destinations && env.HAS_EMAIL == 'true' && env.HAS_SMTP == 'true' }}
+        if: ${{ !cancelled() && steps.pick.outputs.email_smtp == 'true' }}
         uses: ./
         with:
           token: ${{ secrets.PERSONAL_ACCESS_TOKEN }}
@@ -131,7 +190,7 @@ jobs:
           email_transport_smtp_user: ${{ secrets.EMAIL_TRANSPORT_SMTP_USER }}
           email_transport_smtp_password: ${{ secrets.EMAIL_TRANSPORT_SMTP_PASSWORD }}
       - name: Email (SES)
-        if: ${{ !cancelled() && inputs.real_destinations && env.HAS_EMAIL == 'true' && env.HAS_SES == 'true' }}
+        if: ${{ !cancelled() && steps.pick.outputs.email_ses == 'true' }}
         uses: ./
         with:
           token: ${{ secrets.PERSONAL_ACCESS_TOKEN }}

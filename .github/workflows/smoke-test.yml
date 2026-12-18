@@ -15,6 +15,7 @@
 #   PERSONAL_ACCESS_TOKEN          required; reads this repo's Dependabot alerts
 #   SLACK_WEBHOOK                  Slack
 #   MICROSOFT_TEAMS_WEBHOOK        Microsoft Teams (a Workflows webhook URL)
+#   (none)                         Microsoft Teams offline: see below
 #   PAGER_DUTY_INTEGRATION_KEY     PagerDuty
 #   ZENDUTY_INTEGRATION_KEY        Zenduty
 #   ZENDUTY_API_KEY, ZENDUTY_SERVICE_ID, ZENDUTY_ESCALATION_POLICY_ID
@@ -24,6 +25,12 @@
 #                                  SMTP (host and port use the action defaults)
 #   AWS_SES_REGION, AWS_SES_ACCESS_KEY_ID, AWS_SES_SECRET_ACCESS_KEY
 #                                  SES
+#
+# Microsoft Teams offline (`teams-offline`) needs no secrets or Microsoft
+# account. The action posts to a local server on the runner, and
+# .github/smoke-test/teams-offline.mjs checks what arrived: every message is
+# under the 28 KB Teams limit and shaped as Workflows expects, and the parts
+# hold every alert. It can't tell whether Microsoft accepts the card.
 #
 # Failure checks need no destination secrets. They send to PagerDuty and
 # Zenduty with invalid keys and pass only if the action reports the
@@ -44,8 +51,9 @@ on:
         default: '30'
       destinations:
         description: >-
-          all, none, or a comma-separated list of slack, teams, pagerduty,
-          zenduty, zenduty-api, email-smtp, email-ses
+          all, none, or a comma-separated list of slack, teams,
+          teams-offline, pagerduty, zenduty, zenduty-api, email-smtp,
+          email-ses
         default: all
       failure_checks:
         description: Check that rejections from PagerDuty and Zenduty fail the action
@@ -77,7 +85,7 @@ jobs:
         env:
           DESTINATIONS: ${{ inputs.destinations }}
         run: |
-          all="slack teams pagerduty zenduty zenduty-api email-smtp email-ses"
+          all="slack teams teams-offline pagerduty zenduty zenduty-api email-smtp email-ses"
           requested=$(printf '%s' "$DESTINATIONS" | tr '[:upper:]' '[:lower:]' | tr -d '[:space:]')
           case "$requested" in
             all) selected="$all" ;;
@@ -89,6 +97,7 @@ jobs:
             case "$1" in
               slack) [ "$HAS_SLACK" = true ] ;;
               teams) [ "$HAS_TEAMS" = true ] ;;
+              teams-offline) true ;;
               pagerduty) [ "$HAS_PAGER_DUTY" = true ] ;;
               zenduty) [ "$HAS_ZENDUTY" = true ] ;;
               zenduty-api) [ "$HAS_ZENDUTY_API" = true ] ;;
@@ -130,6 +139,16 @@ jobs:
         with:
           ref: ${{ inputs.ref }}
           persist-credentials: false
+      # `ref` may predate the offline Teams checker, so take it from the
+      # commit this workflow runs from.
+      - name: Check out smoke test scripts
+        if: ${{ steps.pick.outputs.teams_offline == 'true' }}
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.sha }}
+          path: .smoke-test-tools
+          sparse-checkout: .github/smoke-test
+          persist-credentials: false
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version-file: .nvmrc
@@ -155,6 +174,29 @@ jobs:
           token: ${{ secrets.PERSONAL_ACCESS_TOKEN }}
           count: ${{ inputs.count }}
           microsoft_teams_webhook: ${{ secrets.MICROSOFT_TEAMS_WEBHOOK }}
+      - name: Microsoft Teams (offline) - start receiver
+        if: ${{ !cancelled() && steps.pick.outputs.teams_offline == 'true' }}
+        run: |
+          node .smoke-test-tools/.github/smoke-test/teams-offline.mjs \
+            serve 8787 "$RUNNER_TEMP/teams-offline.jsonl" \
+            > "$RUNNER_TEMP/teams-offline-receiver.log" 2>&1 &
+          for _ in $(seq 50); do
+            curl -sf http://127.0.0.1:8787/ready > /dev/null && exit 0
+            sleep 0.2
+          done
+          echo "::error::The offline Teams receiver did not start"
+          exit 1
+      - name: Microsoft Teams (offline)
+        id: teams_offline
+        if: ${{ !cancelled() && steps.pick.outputs.teams_offline == 'true' }}
+        uses: ./
+        with:
+          token: ${{ secrets.PERSONAL_ACCESS_TOKEN }}
+          count: ${{ inputs.count }}
+          microsoft_teams_webhook: http://127.0.0.1:8787/
+      - name: Microsoft Teams (offline) - check messages
+        if: ${{ !cancelled() && steps.teams_offline.outcome == 'success' }}
+        run: node .smoke-test-tools/.github/smoke-test/teams-offline.mjs check "$RUNNER_TEMP/teams-offline.jsonl"
       - name: PagerDuty
         if: ${{ !cancelled() && steps.pick.outputs.pagerduty == 'true' }}
         uses: ./

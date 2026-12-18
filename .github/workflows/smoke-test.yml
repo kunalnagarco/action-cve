@@ -15,7 +15,8 @@
 #   PERSONAL_ACCESS_TOKEN          required; reads this repo's Dependabot alerts
 #   SLACK_WEBHOOK                  Slack
 #   MICROSOFT_TEAMS_WEBHOOK        Microsoft Teams (a Workflows webhook URL)
-#   (none)                         Microsoft Teams offline: see below
+#   (none)                         Microsoft Teams offline, Zenduty offline:
+#                                  see below
 #   PAGER_DUTY_INTEGRATION_KEY     PagerDuty
 #   ZENDUTY_INTEGRATION_KEY        Zenduty
 #   ZENDUTY_API_KEY, ZENDUTY_SERVICE_ID, ZENDUTY_ESCALATION_POLICY_ID
@@ -26,11 +27,20 @@
 #   AWS_SES_REGION, AWS_SES_ACCESS_KEY_ID, AWS_SES_SECRET_ACCESS_KEY
 #                                  SES
 #
-# Microsoft Teams offline (`teams-offline`) needs no secrets or Microsoft
-# account. The action posts to a local server on the runner, and
-# .github/smoke-test/teams-offline.mjs checks what arrived: every message is
-# under the 28 KB Teams limit and shaped as Workflows expects, and the parts
-# hold every alert. It can't tell whether Microsoft accepts the card.
+# Offline checks need no secrets or accounts. The action sends to a local
+# server on the runner (.github/smoke-test/receiver.mjs), and a script checks
+# what arrived. They catch regressions in what the action sends, but can't
+# tell whether the real service would accept it.
+#   teams-offline    the webhook input points at the local server.
+#                    teams-offline.mjs checks every message is under the
+#                    28 KB Teams limit and shaped as Workflows expects, and
+#                    the parts hold every alert.
+#   zenduty-offline  the Zenduty URLs are built into the action, so
+#                    redirect-zenduty.mjs is preloaded through NODE_OPTIONS to
+#                    send them to the local server. Both Zenduty modes run
+#                    with fake credentials; zenduty-offline.mjs checks each
+#                    request's address, credentials and required fields, and
+#                    that the summary lists every alert.
 #
 # Failure checks need no destination secrets. They send to PagerDuty and
 # Zenduty with invalid keys and pass only if the action reports the
@@ -52,8 +62,8 @@ on:
       destinations:
         description: >-
           all, none, or a comma-separated list of slack, teams,
-          teams-offline, pagerduty, zenduty, zenduty-api, email-smtp,
-          email-ses
+          teams-offline, pagerduty, zenduty, zenduty-api, zenduty-offline,
+          email-smtp, email-ses
         default: all
       failure_checks:
         description: Check that rejections from PagerDuty and Zenduty fail the action
@@ -78,6 +88,11 @@ jobs:
       HAS_EMAIL: ${{ secrets.EMAIL_FROM != '' && secrets.EMAIL_BCC_LIST != '' }}
       HAS_SMTP: ${{ secrets.EMAIL_TRANSPORT_SMTP_USER != '' && secrets.EMAIL_TRANSPORT_SMTP_PASSWORD != '' }}
       HAS_SES: ${{ secrets.AWS_SES_REGION != '' && secrets.AWS_SES_ACCESS_KEY_ID != '' && secrets.AWS_SES_SECRET_ACCESS_KEY != '' }}
+      # Fake credentials for the offline Zenduty check; they never leave the runner
+      ZENDUTY_OFFLINE_INTEGRATION_KEY: 00000000-0000-4000-8000-000000000001
+      ZENDUTY_OFFLINE_API_KEY: smoke-test-offline-api-key
+      ZENDUTY_OFFLINE_SERVICE_ID: 00000000-0000-4000-8000-000000000002
+      ZENDUTY_OFFLINE_ESCALATION_POLICY_ID: 00000000-0000-4000-8000-000000000003
     steps:
       # Runs first so a typo fails the run before anything is built or sent.
       - name: Pick destinations
@@ -85,7 +100,7 @@ jobs:
         env:
           DESTINATIONS: ${{ inputs.destinations }}
         run: |
-          all="slack teams teams-offline pagerduty zenduty zenduty-api email-smtp email-ses"
+          all="slack teams teams-offline pagerduty zenduty zenduty-api zenduty-offline email-smtp email-ses"
           requested=$(printf '%s' "$DESTINATIONS" | tr '[:upper:]' '[:lower:]' | tr -d '[:space:]')
           case "$requested" in
             all) selected="$all" ;;
@@ -97,7 +112,7 @@ jobs:
             case "$1" in
               slack) [ "$HAS_SLACK" = true ] ;;
               teams) [ "$HAS_TEAMS" = true ] ;;
-              teams-offline) true ;;
+              teams-offline | zenduty-offline) true ;;
               pagerduty) [ "$HAS_PAGER_DUTY" = true ] ;;
               zenduty) [ "$HAS_ZENDUTY" = true ] ;;
               zenduty-api) [ "$HAS_ZENDUTY_API" = true ] ;;
@@ -139,10 +154,10 @@ jobs:
         with:
           ref: ${{ inputs.ref }}
           persist-credentials: false
-      # `ref` may predate the offline Teams checker, so take it from the
+      # `ref` may predate the offline check scripts, so take them from the
       # commit this workflow runs from.
       - name: Check out smoke test scripts
-        if: ${{ steps.pick.outputs.teams_offline == 'true' }}
+        if: ${{ steps.pick.outputs.teams_offline == 'true' || steps.pick.outputs.zenduty_offline == 'true' }}
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: ${{ github.sha }}
@@ -177,8 +192,8 @@ jobs:
       - name: Microsoft Teams (offline) - start receiver
         if: ${{ !cancelled() && steps.pick.outputs.teams_offline == 'true' }}
         run: |
-          node .smoke-test-tools/.github/smoke-test/teams-offline.mjs \
-            serve 8787 "$RUNNER_TEMP/teams-offline.jsonl" \
+          node .smoke-test-tools/.github/smoke-test/receiver.mjs \
+            8787 "$RUNNER_TEMP/teams-offline.jsonl" \
             > "$RUNNER_TEMP/teams-offline-receiver.log" 2>&1 &
           for _ in $(seq 50); do
             curl -sf http://127.0.0.1:8787/ready > /dev/null && exit 0
@@ -196,7 +211,7 @@ jobs:
           microsoft_teams_webhook: http://127.0.0.1:8787/
       - name: Microsoft Teams (offline) - check messages
         if: ${{ !cancelled() && steps.teams_offline.outcome == 'success' }}
-        run: node .smoke-test-tools/.github/smoke-test/teams-offline.mjs check "$RUNNER_TEMP/teams-offline.jsonl"
+        run: node .smoke-test-tools/.github/smoke-test/teams-offline.mjs "$RUNNER_TEMP/teams-offline.jsonl"
       - name: PagerDuty
         if: ${{ !cancelled() && steps.pick.outputs.pagerduty == 'true' }}
         uses: ./
@@ -220,6 +235,50 @@ jobs:
           zenduty_api_key: ${{ secrets.ZENDUTY_API_KEY }}
           zenduty_service_id: ${{ secrets.ZENDUTY_SERVICE_ID }}
           zenduty_escalation_policy_id: ${{ secrets.ZENDUTY_ESCALATION_POLICY_ID }}
+      - name: Zenduty (offline) - start receiver
+        id: zenduty_offline_receiver
+        if: ${{ !cancelled() && steps.pick.outputs.zenduty_offline == 'true' }}
+        run: |
+          node .smoke-test-tools/.github/smoke-test/receiver.mjs \
+            8788 "$RUNNER_TEMP/zenduty-offline.jsonl" \
+            > "$RUNNER_TEMP/zenduty-offline-receiver.log" 2>&1 &
+          for _ in $(seq 50); do
+            curl -sf http://127.0.0.1:8788/ready > /dev/null && exit 0
+            sleep 0.2
+          done
+          echo "::error::The offline Zenduty receiver did not start"
+          exit 1
+      # NODE_OPTIONS reaches the action's Node process and loads the redirect
+      - name: Zenduty (offline)
+        if: ${{ !cancelled() && steps.zenduty_offline_receiver.outcome == 'success' }}
+        uses: ./
+        env:
+          NODE_OPTIONS: --import ${{ github.workspace }}/.smoke-test-tools/.github/smoke-test/redirect-zenduty.mjs
+          SMOKE_TEST_ZENDUTY_RECEIVER: http://127.0.0.1:8788
+        with:
+          token: ${{ secrets.PERSONAL_ACCESS_TOKEN }}
+          count: ${{ inputs.count }}
+          zenduty_integration_key: ${{ env.ZENDUTY_OFFLINE_INTEGRATION_KEY }}
+      - name: Zenduty (offline, deprecated API)
+        if: ${{ !cancelled() && steps.zenduty_offline_receiver.outcome == 'success' }}
+        uses: ./
+        env:
+          NODE_OPTIONS: --import ${{ github.workspace }}/.smoke-test-tools/.github/smoke-test/redirect-zenduty.mjs
+          SMOKE_TEST_ZENDUTY_RECEIVER: http://127.0.0.1:8788
+        with:
+          token: ${{ secrets.PERSONAL_ACCESS_TOKEN }}
+          count: ${{ inputs.count }}
+          zenduty_api_key: ${{ env.ZENDUTY_OFFLINE_API_KEY }}
+          zenduty_service_id: ${{ env.ZENDUTY_OFFLINE_SERVICE_ID }}
+          zenduty_escalation_policy_id: ${{ env.ZENDUTY_OFFLINE_ESCALATION_POLICY_ID }}
+      - name: Zenduty (offline) - check requests
+        if: ${{ !cancelled() && steps.zenduty_offline_receiver.outcome == 'success' }}
+        env:
+          EXPECTED_INTEGRATION_KEY: ${{ env.ZENDUTY_OFFLINE_INTEGRATION_KEY }}
+          EXPECTED_API_KEY: ${{ env.ZENDUTY_OFFLINE_API_KEY }}
+          EXPECTED_SERVICE_ID: ${{ env.ZENDUTY_OFFLINE_SERVICE_ID }}
+          EXPECTED_ESCALATION_POLICY_ID: ${{ env.ZENDUTY_OFFLINE_ESCALATION_POLICY_ID }}
+        run: node .smoke-test-tools/.github/smoke-test/zenduty-offline.mjs "$RUNNER_TEMP/zenduty-offline.jsonl"
       - name: Email (SMTP)
         if: ${{ !cancelled() && steps.pick.outputs.email_smtp == 'true' }}
         uses: ./

@@ -18,6 +18,23 @@ import {
   filterIgnoredAlerts,
 } from './fetch-alerts'
 import { Alert } from './entities'
+import { parseList } from './utils'
+
+/**
+ * Sends to one destination. A failure marks the run as failed but does not
+ * throw, so the remaining destinations still receive their alerts.
+ */
+const deliver = async (
+  destination: string,
+  send: () => Promise<void>,
+): Promise<void> => {
+  try {
+    await send()
+  } catch (err) {
+    const reason = err instanceof Error ? err.message : String(err)
+    setFailed(`${destination}: ${reason}`)
+  }
+}
 
 async function run(): Promise<void> {
   try {
@@ -35,8 +52,12 @@ async function run(): Promise<void> {
     const emailList = getInput('email_list')
     const emailSubject = getInput('email_subject')
     const emailTransportSesRegion = getInput('email_transport_ses_region')
-    const emailTransportSesAccessKeyId = getInput('email_transport_ses_access_key_id')
-    const emailTransportSesSecretAccessKey = getInput('email_transport_ses_secret_access_key')
+    const emailTransportSesAccessKeyId = getInput(
+      'email_transport_ses_access_key_id',
+    )
+    const emailTransportSesSecretAccessKey = getInput(
+      'email_transport_ses_secret_access_key',
+    )
     const emailTransportSmtpHost = getInput('email_transport_smtp_host')
     const emailTransportSmtpPort = parseInt(
       getInput('email_transport_smtp_port'),
@@ -45,10 +66,9 @@ async function run(): Promise<void> {
     const emailTransportSmtpUser = getInput('email_transport_smtp_user')
     const emailTransportSmtpPassword = getInput('email_transport_smtp_password')
     const count = parseInt(getInput('count'), 10)
-    const severity = getInput('severity')
-    const ecosystem = getInput('ecosystem')
-    const ignore = getInput('ignore')
-    const ignoreList = ignore ? ignore.split(',') : []
+    const severity = parseList(getInput('severity')).join(',')
+    const ecosystem = parseList(getInput('ecosystem')).join(',')
+    const ignoreList = parseList(getInput('ignore'))
 
     let alerts: Alert[] = []
     if (org) {
@@ -56,7 +76,7 @@ async function run(): Promise<void> {
     } else if (enterprise) {
       alerts = await fetchEnterpriseAlerts(
         token,
-        org,
+        enterprise,
         severity,
         ecosystem,
         count,
@@ -75,27 +95,37 @@ async function run(): Promise<void> {
     alerts = filterIgnoredAlerts(alerts, ignoreList)
     if (alerts.length > 0) {
       if (microsoftTeamsWebhookUrl) {
-        await sendAlertsToMicrosoftTeams(microsoftTeamsWebhookUrl, alerts)
+        await deliver('Microsoft Teams', () =>
+          sendAlertsToMicrosoftTeams(microsoftTeamsWebhookUrl, alerts),
+        )
       }
       if (slackWebhookUrl) {
         if (!validateSlackWebhookUrl(slackWebhookUrl)) {
           setFailed(new Error('Invalid Slack Webhook URL'))
         } else {
-          await sendAlertsToSlack(slackWebhookUrl, alerts)
+          await deliver('Slack', () =>
+            sendAlertsToSlack(slackWebhookUrl, alerts),
+          )
         }
       }
       if (pagerDutyIntegrationKey) {
-        await sendAlertsToPagerDuty(pagerDutyIntegrationKey, alerts)
+        await deliver('PagerDuty', () =>
+          sendAlertsToPagerDuty(pagerDutyIntegrationKey, alerts),
+        )
       }
       if (zenDutyIntegrationKey) {
-        await sendAlertsToZendutyViaIntegration(zenDutyIntegrationKey, alerts)
+        await deliver('Zenduty', () =>
+          sendAlertsToZendutyViaIntegration(zenDutyIntegrationKey, alerts),
+        )
       } else if (zenDutyApiKey) {
         if (zenDutyServiceId && zenDutyEscalationPolicyId) {
-          await sendAlertsToZenduty(
-            zenDutyApiKey,
-            zenDutyServiceId,
-            zenDutyEscalationPolicyId,
-            alerts,
+          await deliver('Zenduty', () =>
+            sendAlertsToZenduty(
+              zenDutyApiKey,
+              zenDutyServiceId,
+              zenDutyEscalationPolicyId,
+              alerts,
+            ),
           )
         } else {
           setFailed(
@@ -106,15 +136,21 @@ async function run(): Promise<void> {
       if (emailFrom && emailList) {
         const emailWikiLink =
           'https://github.com/kunalnagarco/action-cve/wiki/Send-alerts-to-email'
-        if (emailTransportSesRegion && emailTransportSesAccessKeyId && emailTransportSesSecretAccessKey) {
-          await sendAlertsToEmailSes(
-            emailTransportSesRegion,
-            emailTransportSesAccessKeyId,
-            emailTransportSesSecretAccessKey,
-            alerts,
-            emailList,
-            emailFrom,
-            emailSubject,
+        if (
+          emailTransportSesRegion &&
+          emailTransportSesAccessKeyId &&
+          emailTransportSesSecretAccessKey
+        ) {
+          await deliver('Email', () =>
+            sendAlertsToEmailSes(
+              emailTransportSesRegion,
+              emailTransportSesAccessKeyId,
+              emailTransportSesSecretAccessKey,
+              alerts,
+              emailList,
+              emailFrom,
+              emailSubject,
+            ),
           )
         } else if (emailTransportSmtpUser && emailTransportSmtpPassword) {
           const emailTransportSmtpConfig = {
@@ -126,12 +162,14 @@ async function run(): Promise<void> {
               pass: emailTransportSmtpPassword,
             },
           }
-          await sendAlertsToEmailSmtp(
-            emailTransportSmtpConfig,
-            alerts,
-            emailList,
-            emailFrom,
-            emailSubject,
+          await deliver('Email', () =>
+            sendAlertsToEmailSmtp(
+              emailTransportSmtpConfig,
+              alerts,
+              emailList,
+              emailFrom,
+              emailSubject,
+            ),
           )
         } else {
           setFailed(
@@ -143,9 +181,7 @@ async function run(): Promise<void> {
       }
     }
   } catch (err) {
-    if (err instanceof Error) {
-      setFailed(err)
-    }
+    setFailed(err instanceof Error ? err : String(err))
   }
 }
 

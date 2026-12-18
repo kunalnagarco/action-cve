@@ -48,14 +48,14 @@ inputs:
     description: 'Number of vulnerability alerts to send'
     default: '20'
   severity:
-    description: 'Comma separated list of severities. E.g. low,medium,high,critical (NO SPACES BETWEEN COMMA AND SEVERITY)'
+    description: 'Comma separated list of severities. E.g. low,medium,high,critical'
   ecosystem:
     description: 'A comma-separated list of ecosystems. If specified, only alerts for these ecosystems will be returned.'
   ignore:
-    description: 'Comma-separated list of package names to ignore. E.g. lodash,axios (NO SPACES BETWEEN COMMA AND PACKAGE NAME)'
+    description: 'Comma-separated list of package names to ignore. E.g. lodash,axios'
 branding:
   icon: 'alert-octagon'
   color: 'red'
 runs:
-  using: 'node20'
+  using: 'node24'
   main: 'dist/index.js'

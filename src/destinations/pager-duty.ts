@@ -7,7 +7,7 @@ export const sendAlertsToPagerDuty = async (
   integrationKey: string,
   alerts: Alert[],
 ): Promise<void> => {
-  await event({
+  const response = await event({
     data: {
       routing_key: integrationKey,
       event_action: 'trigger',
@@ -26,4 +26,8 @@ export const sendAlertsToPagerDuty = async (
       ],
     },
   })
+  // The client resolves on HTTP errors instead of rejecting
+  if (!response.ok) {
+    throw new Error(`HTTP ${response.status}: ${JSON.stringify(response.data)}`)
+  }
 }

@@ -129,7 +129,7 @@ __exportStar(__nccwpck_require__(44124), exports);
 "use strict";
 
 Object.defineProperty(exports, "__esModule", ({ value: true }));
-exports.sendAlertsToMicrosoftTeams = void 0;
+exports.sendAlertsToMicrosoftTeams = exports.MAX_MESSAGE_BYTES_TEAMS = void 0;
 const utils_1 = __nccwpck_require__(71750);
 const constants_1 = __nccwpck_require__(88729);
 const entities_1 = __nccwpck_require__(30314);
@@ -153,27 +153,28 @@ const createTableButtonRow = (url) => {
     row.addColumn(urlColumn);
     return row;
 };
-const sendAlertsToMicrosoftTeams = async (webhookUrl, alerts) => {
-    if (alerts.length === 0)
-        return;
-    const alertCount = alerts.length;
-    const repositoryOwner = alerts[0].repository.owner;
-    const repositoryName = alerts[0].repository.name;
+/**
+ * Teams rejects messages over 28 KB. The lower limit leaves room for the
+ * "part x of y" text, which is added after the alerts are split.
+ */
+exports.MAX_MESSAGE_BYTES_TEAMS = 27 * 1024;
+const createAlertContainer = (alert) => {
+    const container = (0, utils_1.createContainer)(true, true);
+    container.addItem(createTableRow('Package', alert.packageName));
+    container.addItem(createTableRow('Repository', (0, entities_1.getFullRepositoryNameFromAlert)(alert)));
+    container.addItem(createTableRow('Vulnerability Version Range', alert.vulnerability?.vulnerableVersionRange || ''));
+    container.addItem(createTableRow('Patched Version', alert.vulnerability?.firstPatchedVersion || ''));
+    container.addItem(createTableRow('Severity', alert.advisory?.severity || ''));
+    container.addItem(createTableRow('Summary', alert.advisory?.summary || ''));
+    container.addItem(createTableButtonRow(alert.advisory?.url || ''));
+    return container;
+};
+const createMessage = (heading, alerts) => {
     const adaptiveCard = (0, utils_1.createAdaptiveCard)();
     adaptiveCard.addItem((0, utils_1.createTextBlock)(constants_1.ACTION_SHORT_SUMMARY));
-    adaptiveCard.addItem((0, utils_1.createTextBlock)(`You have ${alertCount} vulnerabilities in ${repositoryOwner}/${repositoryName}`));
-    alerts.forEach((alert) => {
-        const container = (0, utils_1.createContainer)(true, true);
-        container.addItem(createTableRow('Package', alert.packageName));
-        container.addItem(createTableRow('Repository', (0, entities_1.getFullRepositoryNameFromAlert)(alert)));
-        container.addItem(createTableRow('Vulnerability Version Range', alert.vulnerability?.vulnerableVersionRange || ''));
-        container.addItem(createTableRow('Patched Version', alert.vulnerability?.firstPatchedVersion || ''));
-        container.addItem(createTableRow('Severity', alert.advisory?.severity || ''));
-        container.addItem(createTableRow('Summary', alert.advisory?.summary || ''));
-        container.addItem(createTableButtonRow(alert.advisory?.url || ''));
-        adaptiveCard.addItem(container);
-    });
-    const body = {
+    adaptiveCard.addItem((0, utils_1.createTextBlock)(heading));
+    alerts.forEach((alert) => adaptiveCard.addItem(createAlertContainer(alert)));
+    return JSON.stringify({
         type: 'message',
         attachments: [
             {
@@ -182,14 +183,40 @@ const sendAlertsToMicrosoftTeams = async (webhookUrl, alerts) => {
                 content: adaptiveCard.toJSON(),
             },
         ],
-    };
-    await (0, utils_1.request)(webhookUrl, {
-        method: 'POST',
-        headers: {
-            'Content-Type': 'application/json',
-        },
-        body: JSON.stringify(body),
     });
+};
+const splitAlertsBySize = (heading, alerts) => {
+    const parts = [];
+    let current = [];
+    alerts.forEach((alert) => {
+        const size = Buffer.byteLength(createMessage(heading, [...current, alert]));
+        if (current.length > 0 && size > exports.MAX_MESSAGE_BYTES_TEAMS) {
+            parts.push(current);
+            current = [];
+        }
+        current.push(alert);
+    });
+    parts.push(current);
+    return parts;
+};
+const sendAlertsToMicrosoftTeams = async (webhookUrl, alerts) => {
+    if (alerts.length === 0)
+        return;
+    const heading = `You have ${alerts.length} vulnerabilities in ${(0, entities_1.getFullRepositoryNameFromAlert)(alerts[0])}`;
+    const parts = splitAlertsBySize(heading, alerts);
+    // Sent one at a time so the parts arrive in order
+    for (let i = 0; i < parts.length; i += 1) {
+        const partHeading = parts.length > 1
+            ? `${heading} (part ${i + 1} of ${parts.length})`
+            : heading;
+        await (0, utils_1.request)(webhookUrl, {
+            method: 'POST',
+            headers: {
+                'Content-Type': 'application/json',
+            },
+            body: createMessage(partHeading, parts[i]),
+        });
+    }
 };
 exports.sendAlertsToMicrosoftTeams = sendAlertsToMicrosoftTeams;
 //# sourceMappingURL=microsoft-teams.js.map
@@ -206,7 +233,7 @@ exports.sendAlertsToPagerDuty = void 0;
 const pdjs_1 = __nccwpck_require__(9697);
 const constants_1 = __nccwpck_require__(88729);
 const sendAlertsToPagerDuty = async (integrationKey, alerts) => {
-    await (0, pdjs_1.event)({
+    const response = await (0, pdjs_1.event)({
         data: {
             routing_key: integrationKey,
             event_action: 'trigger',
@@ -225,6 +252,10 @@ const sendAlertsToPagerDuty = async (integrationKey, alerts) => {
             ],
         },
     });
+    // The client resolves on HTTP errors instead of rejecting
+    if (!response.ok) {
+        throw new Error(`HTTP ${response.status}: ${JSON.stringify(response.data)}`);
+    }
 };
 exports.sendAlertsToPagerDuty = sendAlertsToPagerDuty;
 //# sourceMappingURL=pager-duty.js.map
@@ -663,6 +694,28 @@ var __exportStar = (this && this.__exportStar) || function(m, exports) {
 Object.defineProperty(exports, "__esModule", ({ value: true }));
 __exportStar(__nccwpck_require__(31168), exports);
 __exportStar(__nccwpck_require__(96294), exports);
+__exportStar(__nccwpck_require__(80497), exports);
+//# sourceMappingURL=index.js.map
+
+/***/ }),
+
+/***/ 80497:
+/***/ ((__unused_webpack_module, exports) => {
+
+"use strict";
+
+Object.defineProperty(exports, "__esModule", ({ value: true }));
+exports.parseList = void 0;
+/**
+ * Splits a comma-separated action input, dropping surrounding whitespace and
+ * empty entries. GitHub does not reject values like `critical, high`; it
+ * silently matches fewer alerts, so inputs must be cleaned before use.
+ */
+const parseList = (input) => input
+    .split(',')
+    .map((item) => item.trim())
+    .filter((item) => item.length > 0);
+exports.parseList = parseList;
 //# sourceMappingURL=index.js.map
 
 /***/ }),
@@ -144571,6 +144624,20 @@ const core_1 = __nccwpck_require__(37484);
 const github_1 = __nccwpck_require__(93228);
 const destinations_1 = __nccwpck_require__(69384);
 const fetch_alerts_1 = __nccwpck_require__(22382);
+const utils_1 = __nccwpck_require__(71750);
+/**
+ * Sends to one destination. A failure marks the run as failed but does not
+ * throw, so the remaining destinations still receive their alerts.
+ */
+const deliver = async (destination, send) => {
+    try {
+        await send();
+    }
+    catch (err) {
+        const reason = err instanceof Error ? err.message : String(err);
+        (0, core_1.setFailed)(`${destination}: ${reason}`);
+    }
+};
 async function run() {
     try {
         const token = (0, core_1.getInput)('token');
@@ -144594,16 +144661,15 @@ async function run() {
         const emailTransportSmtpUser = (0, core_1.getInput)('email_transport_smtp_user');
         const emailTransportSmtpPassword = (0, core_1.getInput)('email_transport_smtp_password');
         const count = parseInt((0, core_1.getInput)('count'), 10);
-        const severity = (0, core_1.getInput)('severity');
-        const ecosystem = (0, core_1.getInput)('ecosystem');
-        const ignore = (0, core_1.getInput)('ignore');
-        const ignoreList = ignore ? ignore.split(',') : [];
+        const severity = (0, utils_1.parseList)((0, core_1.getInput)('severity')).join(',');
+        const ecosystem = (0, utils_1.parseList)((0, core_1.getInput)('ecosystem')).join(',');
+        const ignoreList = (0, utils_1.parseList)((0, core_1.getInput)('ignore'));
         let alerts = [];
         if (org) {
             alerts = await (0, fetch_alerts_1.fetchOrgAlerts)(token, org, severity, ecosystem, count);
         }
         else if (enterprise) {
-            alerts = await (0, fetch_alerts_1.fetchEnterpriseAlerts)(token, org, severity, ecosystem, count);
+            alerts = await (0, fetch_alerts_1.fetchEnterpriseAlerts)(token, enterprise, severity, ecosystem, count);
         }
         else {
             const { owner, repo } = github_1.context.repo;
@@ -144612,25 +144678,25 @@ async function run() {
         alerts = (0, fetch_alerts_1.filterIgnoredAlerts)(alerts, ignoreList);
         if (alerts.length > 0) {
             if (microsoftTeamsWebhookUrl) {
-                await (0, destinations_1.sendAlertsToMicrosoftTeams)(microsoftTeamsWebhookUrl, alerts);
+                await deliver('Microsoft Teams', () => (0, destinations_1.sendAlertsToMicrosoftTeams)(microsoftTeamsWebhookUrl, alerts));
             }
             if (slackWebhookUrl) {
                 if (!(0, destinations_1.validateSlackWebhookUrl)(slackWebhookUrl)) {
                     (0, core_1.setFailed)(new Error('Invalid Slack Webhook URL'));
                 }
                 else {
-                    await (0, destinations_1.sendAlertsToSlack)(slackWebhookUrl, alerts);
+                    await deliver('Slack', () => (0, destinations_1.sendAlertsToSlack)(slackWebhookUrl, alerts));
                 }
             }
             if (pagerDutyIntegrationKey) {
-                await (0, destinations_1.sendAlertsToPagerDuty)(pagerDutyIntegrationKey, alerts);
+                await deliver('PagerDuty', () => (0, destinations_1.sendAlertsToPagerDuty)(pagerDutyIntegrationKey, alerts));
             }
             if (zenDutyIntegrationKey) {
-                await (0, destinations_1.sendAlertsToZendutyViaIntegration)(zenDutyIntegrationKey, alerts);
+                await deliver('Zenduty', () => (0, destinations_1.sendAlertsToZendutyViaIntegration)(zenDutyIntegrationKey, alerts));
             }
             else if (zenDutyApiKey) {
                 if (zenDutyServiceId && zenDutyEscalationPolicyId) {
-                    await (0, destinations_1.sendAlertsToZenduty)(zenDutyApiKey, zenDutyServiceId, zenDutyEscalationPolicyId, alerts);
+                    await deliver('Zenduty', () => (0, destinations_1.sendAlertsToZenduty)(zenDutyApiKey, zenDutyServiceId, zenDutyEscalationPolicyId, alerts));
                 }
                 else {
                     (0, core_1.setFailed)(new Error('Check your Zenduty Service ID and Escalation Policy ID'));
@@ -144638,8 +144704,10 @@ async function run() {
             }
             if (emailFrom && emailList) {
                 const emailWikiLink = 'https://github.com/kunalnagarco/action-cve/wiki/Send-alerts-to-email';
-                if (emailTransportSesRegion && emailTransportSesAccessKeyId && emailTransportSesSecretAccessKey) {
-                    await (0, destinations_1.sendAlertsToEmailSes)(emailTransportSesRegion, emailTransportSesAccessKeyId, emailTransportSesSecretAccessKey, alerts, emailList, emailFrom, emailSubject);
+                if (emailTransportSesRegion &&
+                    emailTransportSesAccessKeyId &&
+                    emailTransportSesSecretAccessKey) {
+                    await deliver('Email', () => (0, destinations_1.sendAlertsToEmailSes)(emailTransportSesRegion, emailTransportSesAccessKeyId, emailTransportSesSecretAccessKey, alerts, emailList, emailFrom, emailSubject));
                 }
                 else if (emailTransportSmtpUser && emailTransportSmtpPassword) {
                     const emailTransportSmtpConfig = {
@@ -144651,7 +144719,7 @@ async function run() {
                             pass: emailTransportSmtpPassword,
                         },
                     };
-                    await (0, destinations_1.sendAlertsToEmailSmtp)(emailTransportSmtpConfig, alerts, emailList, emailFrom, emailSubject);
+                    await deliver('Email', () => (0, destinations_1.sendAlertsToEmailSmtp)(emailTransportSmtpConfig, alerts, emailList, emailFrom, emailSubject));
                 }
                 else {
                     (0, core_1.setFailed)(new Error(`Invalid email config. Please check the wiki for more info: ${emailWikiLink}`));
@@ -144660,9 +144728,7 @@ async function run() {
         }
     }
     catch (err) {
-        if (err instanceof Error) {
-            (0, core_1.setFailed)(err);
-        }
+        (0, core_1.setFailed)(err instanceof Error ? err : String(err));
     }
 }
 void run();

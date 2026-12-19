@@ -1,5 +1,25 @@
 # Changelog
 
+## [2.0.1](https://github.com/kunalnagarco/action-cve/compare/v2.0.0...v2.0.1) (2026-12-18)
+
+
+### Bug Fixes
+
+* stop alerts from being silently dropped ([#231](https://github.com/kunalnagarco/action-cve/issues/231)) ([f9a2819](https://github.com/kunalnagarco/action-cve/commit/f9a281980e70431a0ea1312969e85c47ce70a936)), closes [#187](https://github.com/kunalnagarco/action-cve/issues/187) [#233](https://github.com/kunalnagarco/action-cve/issues/233) [#74](https://github.com/kunalnagarco/action-cve/issues/74) [#137](https://github.com/kunalnagarco/action-cve/issues/137)
+
+## [2.0.0](https://github.com/kunalnagarco/action-cve/compare/v1.17.6...v2.0.0) (2026-12-18)
+
+
+### ⚠ BREAKING CHANGES
+
+* only for anyone calling the workflow with `-f
+real_destinations=…`. It's manual and internal to this repo, so no
+release (`ci:`).
+
+### ci
+
+* choose which destinations the smoke test sends to ([#234](https://github.com/kunalnagarco/action-cve/issues/234)) ([359a06c](https://github.com/kunalnagarco/action-cve/commit/359a06c19d316094e2f6937f7c9d45c8cebb3761))
+
 ## [1.17.6](https://github.com/kunalnagarco/action-cve/compare/v1.17.5...v1.17.6) (2026-11-08)
 
 

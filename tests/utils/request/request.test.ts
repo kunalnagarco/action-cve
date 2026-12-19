@@ -27,4 +27,11 @@ describe('request', () => {
     expect(fetch).toHaveBeenCalledTimes(1)
     expect(fetch).toHaveBeenCalledWith(URL, options)
   })
+
+  it('request: should throw when the response is not ok', async () => {
+    vi.mocked(fetch).mockResolvedValueOnce(
+      new Response('', { status: 413, statusText: 'Payload Too Large' }),
+    )
+    await expect(request(URL)).rejects.toThrow('HTTP 413: Payload Too Large')
+  })
 })

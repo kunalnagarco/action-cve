@@ -26,14 +26,14 @@ jobs:
   alerts:
     runs-on: ubuntu-latest
     steps:
-      - uses: kunalnagarco/action-cve@v1.17.6
+      - uses: kunalnagarco/action-cve@v2.0.1
         with:
           token: ${{ secrets.PERSONAL_ACCESS_TOKEN }}
           slack_webhook: ${{ secrets.SLACK_WEBHOOK }}
           severity: high,critical
 ```
 
-Pin a full version from the [releases page](https://github.com/kunalnagarco/action-cve/releases). There is no moving `v1` tag.
+Pin a full version from the [releases page](https://github.com/kunalnagarco/action-cve/releases). There is no moving `v2` tag. Self-hosted runners must be v2.328.0 or later, because the action uses Node 24.
 
 Every run sends all matching open alerts again. The action does not remember what it sent before, so choose a schedule you are happy to be reminded on.
 
@@ -42,11 +42,11 @@ Every run sends all matching open alerts again. The action does not remember wha
 | Token | Access it needs | Works for |
 | --- | --- | --- |
 | Fine-grained personal access token | **Dependabot alerts: read** | Repository, organization |
-| Classic personal access token | `security_events` | Repository, organization |
+| Classic personal access token | `security_events` | Repository, organization, enterprise |
 | GitHub App installation token | **Dependabot alerts: read** | Repository, organization |
 | Built-in `GITHUB_TOKEN` | `vulnerability-alerts: read` in the job's `permissions` | The repository running the workflow |
 
-For organization alerts, a personal access token must belong to an organization owner or security manager.
+For organization alerts, a personal access token must belong to an organization owner or security manager. Enterprise alerts cover only the organizations where that person has one of those roles.
 
 To use the built-in token, with no secret to create or rotate:
 
@@ -57,7 +57,7 @@ jobs:
     permissions:
       vulnerability-alerts: read
     steps:
-      - uses: kunalnagarco/action-cve@v1.17.6
+      - uses: kunalnagarco/action-cve@v2.0.1
         with:
           token: ${{ github.token }}
           slack_webhook: ${{ secrets.SLACK_WEBHOOK }}
@@ -73,7 +73,7 @@ steps:
       client-id: ${{ vars.APP_CLIENT_ID }}
       private-key: ${{ secrets.APP_PRIVATE_KEY }}
       owner: ${{ github.repository_owner }}
-  - uses: kunalnagarco/action-cve@v1.17.6
+  - uses: kunalnagarco/action-cve@v2.0.1
     with:
       token: ${{ steps.app-token.outputs.token }}
       org: ${{ github.repository_owner }}
@@ -100,13 +100,11 @@ Configure one or more. Keep webhook URLs, keys and passwords in [secrets](https:
 | --- | --- | --- |
 | `token` | | **Required.** Token used to read alerts. |
 | `org` | | Read alerts for this whole organization instead of the current repository. Takes priority over `enterprise`. |
-| `enterprise` | | Read alerts for an enterprise. Does not work in v1.17.6; see [Known limitations](#known-limitations). |
+| `enterprise` | | Read alerts for this whole enterprise, given by its slug. Ignored if `org` is set. |
 | `count` | `20` | Maximum number of alerts to read, from 1 to 100. |
 | `severity` | all | Comma-separated: `low`, `medium`, `high`, `critical`. |
 | `ecosystem` | all | Comma-separated, for example `npm,pip`. |
 | `ignore` | | Comma-separated package names to leave out, for example `lodash,axios`. Names must match exactly. |
-
-**Do not put spaces after commas in lists.** A space does not cause an error. It makes filters miss alerts: `severity: critical, high` can match nothing at all.
 
 ### Slack, Teams, PagerDuty and Zenduty
 
@@ -139,23 +137,23 @@ Nothing is sent unless both `email_from` and `email_list` are set. If the SES an
 
 ## Known limitations
 
-These apply to v1.17.6.
+These apply to v2.0.1.
 
-- **Enterprise alerts fail** with `HttpError: Not Found`. Use `org`, with one step per organization.
 - **At most 100 alerts are read per run.** A `count` above 100 is rejected by GitHub.
 - **`ignore` is applied after `count`.** Ignored packages use up the count, so raise `count` if you ignore packages with many alerts.
-- **Large messages can be rejected.** Slack allows 50 blocks per message, which is 48 alerts. Teams allows 28 KB, which is roughly 10 to 15 alerts and less than the default `count` of 20. Set `count` to suit.
+- **Slack rejects messages with more than 48 alerts.** It allows 50 blocks per message, and the heading uses two. Keep `count` at 48 or below.
 - **The Slack message may say only 30 alerts were sent.** All of them are sent; ignore the note.
-- **Organization messages name one repository in the heading.** The total covers every repository, and each alert lists its own.
-- **One failing destination stops the ones after it.** The order is Teams, Slack, PagerDuty, Zenduty, email. An invalid Slack URL is the exception: the run is marked as failed but continues.
-- **Some PagerDuty rejections are not reported.** An invalid routing key fails the run, but if PagerDuty rejects the event itself, the run still passes. Check that your first alert arrives.
+- **Organization and enterprise messages name one repository in the heading.** The total covers every repository, and each alert lists its own.
+
+Teams limits messages to 28 KB, so longer lists arrive as several messages headed "part 1 of 3" and so on.
+
+If one destination fails, the others still get their alerts. The run is marked as failed, and the error names the destination.
 
 ## Troubleshooting
 
 **The run passed but nothing arrived.** The action logs nothing when it has nothing to send. Check that:
 
 - the repository has *open* Dependabot alerts matching your filters
-- lists have no spaces after commas
 - `ignore` is not removing everything that `count` allowed through
 - at least one destination is fully configured, including both `email_from` and `email_list` for email
 
@@ -163,7 +161,7 @@ These apply to v1.17.6.
 
 **`Invalid Slack Webhook URL`.** The URL must be an incoming webhook starting with `https://hooks.slack.com/services/`. If yours does and is still refused, please [open an issue](https://github.com/kunalnagarco/action-cve/issues) giving the length of each part, not the URL itself.
 
-**A 400 or 413 error from Slack or Teams.** The message is probably too large. Lower `count`.
+**A 400 error from Slack.** The message probably has too many alerts. Set `count` to 48 or below.
 
 ## Contributing
 

@@ -59,6 +59,8 @@ Check the service's message size limit, and test with many alerts as well as one
 | `feat!:` or a `BREAKING CHANGE:` footer | Major |
 | `docs:`, `test:`, `ci:` | None |
 
+The pull request description becomes the commit body when it is squash-merged. A line that starts with "breaking change", in any letter case, publishes a major release whatever the prefix is. GitHub also wraps long lines, so leave the phrase out entirely unless you want a major release. v2.0.0 was published by mistake this way.
+
 ## Repository secrets
 
 CI runs the action against this repository and needs a `PERSONAL_ACCESS_TOKEN` secret that can read its Dependabot alerts. Releases use the built-in `GITHUB_TOKEN`.

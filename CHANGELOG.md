@@ -9,16 +9,7 @@
 
 ## [2.0.0](https://github.com/kunalnagarco/action-cve/compare/v1.17.6...v2.0.0) (2026-12-18)
 
-
-### ⚠ BREAKING CHANGES
-
-* only for anyone calling the workflow with `-f
-real_destinations=…`. It's manual and internal to this repo, so no
-release (`ci:`).
-
-### ci
-
-* choose which destinations the smoke test sends to ([#234](https://github.com/kunalnagarco/action-cve/issues/234)) ([359a06c](https://github.com/kunalnagarco/action-cve/commit/359a06c19d316094e2f6937f7c9d45c8cebb3761))
+No changes to the action. This major version was published by mistake from a CI-only commit ([#234](https://github.com/kunalnagarco/action-cve/issues/234)), so there are no breaking changes and nothing to migrate from 1.17.6. Use 2.0.1 or later, which includes bug fixes.
 
 ## [1.17.6](https://github.com/kunalnagarco/action-cve/compare/v1.17.5...v1.17.6) (2026-11-08)
 

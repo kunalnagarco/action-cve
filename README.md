@@ -139,7 +139,7 @@ Nothing is sent unless both `email_from` and `email_list` are set. If the SES an
 
 These apply to v2.0.3.
 
-- **PagerDuty can reject long lists.** It limits an event to 512 KB, which is roughly 85 alerts. Keep `count` at 80 or below if you use it.
+- **PagerDuty can reject very long lists.** It limits an event to 512 KB, which is roughly 900 alerts. Keep `count` at 800 or below if you use it.
 - **Organization and enterprise messages name one repository in the heading.** The total covers every repository, and each alert lists its own.
 
 Slack and Teams limit the size of a message, so longer lists arrive as several messages headed "part 1 of 3" and so on.

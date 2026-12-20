@@ -63,7 +63,7 @@ on:
         description: Branch, tag or commit to build the action from
         default: main
       count:
-        description: Alerts to send. Above 40 exercises the Slack and Teams splits; PagerDuty fails above about 85.
+        description: Alerts to send. Above 40 exercises the Slack and Teams splits.
         default: '30'
       destinations:
         description: >-

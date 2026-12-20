@@ -48,6 +48,24 @@ describe('sendAlertsToPagerDuty', () => {
     expect(data.payload.summary).toContain('2')
   })
 
+  it('includes every alert without its long description', async () => {
+    const alerts = [mockAlert, { ...mockAlert, packageName: 'axios', advisory: undefined }]
+    await sendAlertsToPagerDuty('key', alerts)
+    const { data } = mockEvent.mock.calls[0][0]
+    expect(data.payload.custom_details).toEqual({
+      0: { ...mockAlert, advisory: { ...mockAlert.advisory, description: '' } },
+      1: alerts[1],
+    })
+    expect(mockAlert.advisory?.description).not.toBe('')
+  })
+
+  it('stays under the 512 KB event limit with 500 alerts and long descriptions', async () => {
+    const alert = { ...mockAlert, advisory: mockAlert.advisory && { ...mockAlert.advisory, description: 'x'.repeat(6000) } }
+    await sendAlertsToPagerDuty('key', Array<Alert>(500).fill(alert))
+    const { data } = mockEvent.mock.calls[0][0]
+    expect(Buffer.byteLength(JSON.stringify(data))).toBeLessThan(512 * 1024)
+  })
+
   it('includes the action icon image', async () => {
     await sendAlertsToPagerDuty('key', [mockAlert])
     const { data } = mockEvent.mock.calls[0][0]

@@ -8,6 +8,7 @@ import {
   createRow,
   createTextBlock,
   request,
+  splitIntoParts,
 } from '../utils'
 import { ACTION_SHORT_SUMMARY } from '../constants'
 import { Alert, getFullRepositoryNameFromAlert } from '../entities'
@@ -81,28 +82,18 @@ const createMessage = (heading: string, alerts: Alert[]): string => {
   })
 }
 
-const splitAlertsBySize = (heading: string, alerts: Alert[]): Alert[][] => {
-  const parts: Alert[][] = []
-  let current: Alert[] = []
-  alerts.forEach((alert) => {
-    const size = Buffer.byteLength(createMessage(heading, [...current, alert]))
-    if (current.length > 0 && size > MAX_MESSAGE_BYTES_TEAMS) {
-      parts.push(current)
-      current = []
-    }
-    current.push(alert)
-  })
-  parts.push(current)
-  return parts
-}
-
 export const sendAlertsToMicrosoftTeams = async (
   webhookUrl: string,
   alerts: Alert[],
 ): Promise<void> => {
   if (alerts.length === 0) return
   const heading = `You have ${alerts.length} vulnerabilities in ${getFullRepositoryNameFromAlert(alerts[0])}`
-  const parts = splitAlertsBySize(heading, alerts)
+  const parts = splitIntoParts(
+    alerts,
+    (part) =>
+      Buffer.byteLength(createMessage(heading, part)) <=
+      MAX_MESSAGE_BYTES_TEAMS,
+  )
 
   // Sent one at a time so the parts arrive in order
   for (let i = 0; i < parts.length; i += 1) {

@@ -63,7 +63,7 @@ on:
         description: Branch, tag or commit to build the action from
         default: main
       count:
-        description: Alerts to send. Above 20 exercises the Teams split; Slack fails above 48.
+        description: Alerts to send. Above 40 exercises the Slack and Teams splits; PagerDuty fails above about 85.
         default: '30'
       destinations:
         description: >-
@@ -378,7 +378,8 @@ jobs:
           EXPECTED_SES_REGION: ${{ env.EMAIL_OFFLINE_SES_REGION }}
           EXPECTED_SES_ACCESS_KEY_ID: ${{ env.EMAIL_OFFLINE_SES_ACCESS_KEY_ID }}
         run: |
-          EXPECTED_ALERTS=$(gh api "repos/$GITHUB_REPOSITORY/dependabot/alerts?state=open&per_page=$COUNT" --jq length)
+          OPEN_ALERTS=$(gh api --paginate "repos/$GITHUB_REPOSITORY/dependabot/alerts?state=open&per_page=100" --jq '.[].number' | wc -l)
+          EXPECTED_ALERTS=$((OPEN_ALERTS < COUNT ? OPEN_ALERTS : COUNT))
           export EXPECTED_ALERTS
           node .smoke-test-tools/.github/smoke-test/email-offline.mjs \
             "$RUNNER_TEMP/email-offline-smtp.jsonl" "$RUNNER_TEMP/email-offline-ses.jsonl"

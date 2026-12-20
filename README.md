@@ -26,7 +26,7 @@ jobs:
   alerts:
     runs-on: ubuntu-latest
     steps:
-      - uses: kunalnagarco/action-cve@v2.0.2
+      - uses: kunalnagarco/action-cve@v2.0.3
         with:
           token: ${{ secrets.PERSONAL_ACCESS_TOKEN }}
           slack_webhook: ${{ secrets.SLACK_WEBHOOK }}
@@ -57,7 +57,7 @@ jobs:
     permissions:
       vulnerability-alerts: read
     steps:
-      - uses: kunalnagarco/action-cve@v2.0.2
+      - uses: kunalnagarco/action-cve@v2.0.3
         with:
           token: ${{ github.token }}
           slack_webhook: ${{ secrets.SLACK_WEBHOOK }}
@@ -73,7 +73,7 @@ steps:
       client-id: ${{ vars.APP_CLIENT_ID }}
       private-key: ${{ secrets.APP_PRIVATE_KEY }}
       owner: ${{ github.repository_owner }}
-  - uses: kunalnagarco/action-cve@v2.0.2
+  - uses: kunalnagarco/action-cve@v2.0.3
     with:
       token: ${{ steps.app-token.outputs.token }}
       org: ${{ github.repository_owner }}
@@ -101,7 +101,7 @@ Configure one or more. Keep webhook URLs, keys and passwords in [secrets](https:
 | `token` | | **Required.** Token used to read alerts. |
 | `org` | | Read alerts for this whole organization instead of the current repository. Takes priority over `enterprise`. |
 | `enterprise` | | Read alerts for this whole enterprise, given by its slug. Ignored if `org` is set. |
-| `count` | `20` | Maximum number of alerts to read, from 1 to 100. |
+| `count` | `20` | Maximum number of alerts to send, 1 or more. Packages in `ignore` do not count towards it. |
 | `severity` | all | Comma-separated: `low`, `medium`, `high`, `critical`. |
 | `ecosystem` | all | Comma-separated, for example `npm,pip`. |
 | `ignore` | | Comma-separated package names to leave out, for example `lodash,axios`. Names must match exactly. |
@@ -137,10 +137,9 @@ Nothing is sent unless both `email_from` and `email_list` are set. If the SES an
 
 ## Known limitations
 
-These apply to v2.0.2.
+These apply to v2.0.3.
 
-- **At most 100 alerts are read per run.** A `count` above 100 is rejected by GitHub.
-- **`ignore` is applied after `count`.** Ignored packages use up the count, so raise `count` if you ignore packages with many alerts.
+- **PagerDuty can reject long lists.** It limits an event to 512 KB, which is roughly 85 alerts. Keep `count` at 80 or below if you use it.
 - **Organization and enterprise messages name one repository in the heading.** The total covers every repository, and each alert lists its own.
 
 Slack and Teams limit the size of a message, so longer lists arrive as several messages headed "part 1 of 3" and so on.
@@ -152,7 +151,7 @@ If one destination fails, the others still get their alerts. The run is marked a
 **The run passed but nothing arrived.** The action logs nothing when it has nothing to send. Check that:
 
 - the repository has *open* Dependabot alerts matching your filters
-- `ignore` is not removing everything that `count` allowed through
+- `ignore` does not list every package that has alerts
 - at least one destination is fully configured, including both `email_from` and `email_list` for email
 
 **`Not Found` or `Resource not accessible`.** The token cannot read Dependabot alerts. See [Authentication](#authentication).

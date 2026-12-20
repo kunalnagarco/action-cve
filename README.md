@@ -26,7 +26,7 @@ jobs:
   alerts:
     runs-on: ubuntu-latest
     steps:
-      - uses: kunalnagarco/action-cve@v2.0.1
+      - uses: kunalnagarco/action-cve@v2.0.2
         with:
           token: ${{ secrets.PERSONAL_ACCESS_TOKEN }}
           slack_webhook: ${{ secrets.SLACK_WEBHOOK }}
@@ -57,7 +57,7 @@ jobs:
     permissions:
       vulnerability-alerts: read
     steps:
-      - uses: kunalnagarco/action-cve@v2.0.1
+      - uses: kunalnagarco/action-cve@v2.0.2
         with:
           token: ${{ github.token }}
           slack_webhook: ${{ secrets.SLACK_WEBHOOK }}
@@ -73,7 +73,7 @@ steps:
       client-id: ${{ vars.APP_CLIENT_ID }}
       private-key: ${{ secrets.APP_PRIVATE_KEY }}
       owner: ${{ github.repository_owner }}
-  - uses: kunalnagarco/action-cve@v2.0.1
+  - uses: kunalnagarco/action-cve@v2.0.2
     with:
       token: ${{ steps.app-token.outputs.token }}
       org: ${{ github.repository_owner }}
@@ -137,15 +137,13 @@ Nothing is sent unless both `email_from` and `email_list` are set. If the SES an
 
 ## Known limitations
 
-These apply to v2.0.1.
+These apply to v2.0.2.
 
 - **At most 100 alerts are read per run.** A `count` above 100 is rejected by GitHub.
 - **`ignore` is applied after `count`.** Ignored packages use up the count, so raise `count` if you ignore packages with many alerts.
-- **Slack rejects messages with more than 48 alerts.** It allows 50 blocks per message, and the heading uses two. Keep `count` at 48 or below.
-- **The Slack message may say only 30 alerts were sent.** All of them are sent; ignore the note.
 - **Organization and enterprise messages name one repository in the heading.** The total covers every repository, and each alert lists its own.
 
-Teams limits messages to 28 KB, so longer lists arrive as several messages headed "part 1 of 3" and so on.
+Slack and Teams limit the size of a message, so longer lists arrive as several messages headed "part 1 of 3" and so on.
 
 If one destination fails, the others still get their alerts. The run is marked as failed, and the error names the destination.
 
@@ -160,8 +158,6 @@ If one destination fails, the others still get their alerts. The run is marked a
 **`Not Found` or `Resource not accessible`.** The token cannot read Dependabot alerts. See [Authentication](#authentication).
 
 **`Invalid Slack Webhook URL`.** The URL must be an incoming webhook starting with `https://hooks.slack.com/services/`. If yours does and is still refused, please [open an issue](https://github.com/kunalnagarco/action-cve/issues) giving the length of each part, not the URL itself.
-
-**A 400 error from Slack.** The message probably has too many alerts. Set `count` to 48 or below.
 
 ## Contributing
 

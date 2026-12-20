@@ -1,5 +1,12 @@
 # Changelog
 
+## [2.0.2](https://github.com/kunalnagarco/action-cve/compare/v2.0.1...v2.0.2) (2026-12-20)
+
+
+### Bug Fixes
+
+* split long Slack messages so none are rejected ([#238](https://github.com/kunalnagarco/action-cve/issues/238)) ([2f325a0](https://github.com/kunalnagarco/action-cve/commit/2f325a01bdb74b403f7fe9f2cbd277c4a504e267)), closes [#231](https://github.com/kunalnagarco/action-cve/issues/231) [#74](https://github.com/kunalnagarco/action-cve/issues/74) [#137](https://github.com/kunalnagarco/action-cve/issues/137)
+
 ## [2.0.1](https://github.com/kunalnagarco/action-cve/compare/v2.0.0...v2.0.1) (2026-12-18)
 
 

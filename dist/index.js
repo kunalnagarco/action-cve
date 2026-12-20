@@ -185,25 +185,12 @@ const createMessage = (heading, alerts) => {
         ],
     });
 };
-const splitAlertsBySize = (heading, alerts) => {
-    const parts = [];
-    let current = [];
-    alerts.forEach((alert) => {
-        const size = Buffer.byteLength(createMessage(heading, [...current, alert]));
-        if (current.length > 0 && size > exports.MAX_MESSAGE_BYTES_TEAMS) {
-            parts.push(current);
-            current = [];
-        }
-        current.push(alert);
-    });
-    parts.push(current);
-    return parts;
-};
 const sendAlertsToMicrosoftTeams = async (webhookUrl, alerts) => {
     if (alerts.length === 0)
         return;
     const heading = `You have ${alerts.length} vulnerabilities in ${(0, entities_1.getFullRepositoryNameFromAlert)(alerts[0])}`;
-    const parts = splitAlertsBySize(heading, alerts);
+    const parts = (0, utils_1.splitIntoParts)(alerts, (part) => Buffer.byteLength(createMessage(heading, part)) <=
+        exports.MAX_MESSAGE_BYTES_TEAMS);
     // Sent one at a time so the parts arrive in order
     for (let i = 0; i < parts.length; i += 1) {
         const partHeading = parts.length > 1
@@ -268,37 +255,44 @@ exports.sendAlertsToPagerDuty = sendAlertsToPagerDuty;
 "use strict";
 
 Object.defineProperty(exports, "__esModule", ({ value: true }));
-exports.sendAlertsToSlack = exports.validateSlackWebhookUrl = exports.MAX_COUNT_SLACK = void 0;
+exports.sendAlertsToSlack = exports.validateSlackWebhookUrl = exports.MAX_ALERT_TEXT_PER_MESSAGE_SLACK = exports.MAX_ALERTS_PER_MESSAGE_SLACK = void 0;
 const webhook_1 = __nccwpck_require__(54443);
 const constants_1 = __nccwpck_require__(88729);
 const entities_1 = __nccwpck_require__(30314);
-exports.MAX_COUNT_SLACK = 30;
-const createMaxAlertsMarkdownNotice = () => `*Note:* Only ${exports.MAX_COUNT_SLACK} have been sent due to message length restrictions.`;
-const createSummaryBlock = (alertCount, repositoryName, repositoryOwner) => ({
+const utils_1 = __nccwpck_require__(71750);
+/** Slack allows 50 blocks per message. The heading and divider use two. */
+exports.MAX_ALERTS_PER_MESSAGE_SLACK = 48;
+/**
+ * Slack also rejects messages whose blocks hold too much text in total
+ * (`msg_blocks_too_long`). The limit is undocumented but has been measured at
+ * about 13,200 characters: https://github.com/slackapi/bolt-js/issues/2509.
+ * The lower value leaves room for the heading, the button labels and the
+ * escaping of characters such as `<`.
+ */
+exports.MAX_ALERT_TEXT_PER_MESSAGE_SLACK = 10_000;
+const createSummaryBlock = (heading) => ({
     type: 'section',
     text: {
         type: 'mrkdwn',
-        text: `
-        You have ${alertCount} vulnerabilities in *${repositoryOwner}/${repositoryName}*.
-${alertCount > exports.MAX_COUNT_SLACK ? createMaxAlertsMarkdownNotice() : ''}
-      `,
+        text: heading,
     },
 });
 const createDividerBlock = () => ({
     type: 'divider',
 });
-const createAlertBlock = (alert) => ({
-    type: 'section',
-    text: {
-        type: 'mrkdwn',
-        text: `
+const createAlertText = (alert) => `
 *Package:* ${alert.packageName}
 *Repository:* ${(0, entities_1.getFullRepositoryNameFromAlert)(alert)}
 *Vulnerability Version Range:* ${alert.vulnerability?.vulnerableVersionRange}
 *Patched Version:* ${alert.vulnerability?.firstPatchedVersion}
 *Severity:* ${alert.advisory?.severity}
 *Summary:* ${alert.advisory?.summary}
-            `,
+            `;
+const createAlertBlock = (alert) => ({
+    type: 'section',
+    text: {
+        type: 'mrkdwn',
+        text: createAlertText(alert),
     },
     accessory: {
         type: 'button',
@@ -316,23 +310,30 @@ const validateSlackWebhookUrl = (url) => {
     return regexPattern.test(url);
 };
 exports.validateSlackWebhookUrl = validateSlackWebhookUrl;
+const fitsInOneMessage = (alerts) => alerts.length <= exports.MAX_ALERTS_PER_MESSAGE_SLACK &&
+    alerts.reduce((total, alert) => total + createAlertText(alert).length, 0) <=
+        exports.MAX_ALERT_TEXT_PER_MESSAGE_SLACK;
 const sendAlertsToSlack = async (webhookUrl, alerts) => {
     if (alerts.length === 0)
         return;
     const webhook = new webhook_1.IncomingWebhook(webhookUrl);
-    const alertBlocks = [];
-    alerts.forEach((alert) => {
-        alertBlocks.push(createAlertBlock(alert));
-    });
-    await webhook.send({
-        blocks: [
-            createSummaryBlock(alerts.length, alerts[0].repository.name, alerts[0].repository.owner),
-            createDividerBlock(),
-            ...alertBlocks,
-        ],
-        icon_url: constants_1.ACTION_ICON,
-        username: constants_1.ACTION_SHORT_SUMMARY,
-    });
+    const heading = `You have ${alerts.length} vulnerabilities in *${(0, entities_1.getFullRepositoryNameFromAlert)(alerts[0])}*`;
+    const parts = (0, utils_1.splitIntoParts)(alerts, fitsInOneMessage);
+    // Sent one at a time so the parts arrive in order
+    for (let i = 0; i < parts.length; i += 1) {
+        const partHeading = parts.length > 1
+            ? `${heading} (part ${i + 1} of ${parts.length})`
+            : heading;
+        await webhook.send({
+            blocks: [
+                createSummaryBlock(partHeading),
+                createDividerBlock(),
+                ...parts[i].map(createAlertBlock),
+            ],
+            icon_url: constants_1.ACTION_ICON,
+            username: constants_1.ACTION_SHORT_SUMMARY,
+        });
+    }
 };
 exports.sendAlertsToSlack = sendAlertsToSlack;
 //# sourceMappingURL=slack.js.map
@@ -695,6 +696,7 @@ Object.defineProperty(exports, "__esModule", ({ value: true }));
 __exportStar(__nccwpck_require__(31168), exports);
 __exportStar(__nccwpck_require__(96294), exports);
 __exportStar(__nccwpck_require__(80497), exports);
+__exportStar(__nccwpck_require__(96885), exports);
 //# sourceMappingURL=index.js.map
 
 /***/ }),
@@ -735,6 +737,37 @@ const request = async (url, options) => {
     return response;
 };
 exports.request = request;
+//# sourceMappingURL=index.js.map
+
+/***/ }),
+
+/***/ 96885:
+/***/ ((__unused_webpack_module, exports) => {
+
+"use strict";
+
+Object.defineProperty(exports, "__esModule", ({ value: true }));
+exports.splitIntoParts = void 0;
+/**
+ * Splits items, in order, into as few consecutive parts as possible so that
+ * each part satisfies `fits`. An item that does not fit even on its own still
+ * gets its own part, so nothing is dropped.
+ */
+const splitIntoParts = (items, fits) => {
+    const parts = [];
+    let current = [];
+    items.forEach((item) => {
+        if (current.length > 0 && !fits([...current, item])) {
+            parts.push(current);
+            current = [];
+        }
+        current.push(item);
+    });
+    if (current.length > 0)
+        parts.push(current);
+    return parts;
+};
+exports.splitIntoParts = splitIntoParts;
 //# sourceMappingURL=index.js.map
 
 /***/ }),

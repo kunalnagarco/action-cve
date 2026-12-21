@@ -219,6 +219,15 @@ Object.defineProperty(exports, "__esModule", ({ value: true }));
 exports.sendAlertsToPagerDuty = void 0;
 const pdjs_1 = __nccwpck_require__(9697);
 const constants_1 = __nccwpck_require__(88729);
+/**
+ * PagerDuty limits an event to 512 KB. The full advisory descriptions make up
+ * most of the size and would exceed it at about 85 alerts. The summary and the
+ * advisory URL are kept.
+ */
+const withoutDescription = (alert) => ({
+    ...alert,
+    advisory: alert.advisory && { ...alert.advisory, description: '' },
+});
 const sendAlertsToPagerDuty = async (integrationKey, alerts) => {
     const response = await (0, pdjs_1.event)({
         data: {
@@ -228,7 +237,7 @@ const sendAlertsToPagerDuty = async (integrationKey, alerts) => {
                 summary: `You have ${alerts.length} vulnerabilities`,
                 source: 'GitHub Dependabot Alerts',
                 severity: 'info',
-                custom_details: { ...alerts },
+                custom_details: { ...alerts.map(withoutDescription) },
             },
             images: [
                 {
@@ -563,59 +572,76 @@ const filterIgnoredAlerts = (alerts, ignoreList) => {
     return alerts.filter((alert) => !ignoreList.includes(alert.packageName));
 };
 exports.filterIgnoredAlerts = filterIgnoredAlerts;
-const fetchRepositoryAlerts = async (gitHubPersonalAccessToken, repositoryName, repositoryOwner, severity, ecosystem, count) => {
+/** The most alerts GitHub returns in one request */
+const MAX_PAGE_SIZE = 100;
+/**
+ * Ignored packages take up space on a page, so read full pages when there are
+ * any. Otherwise read no more than is needed.
+ */
+const getPageSize = (count, ignoreList) => ignoreList.length > 0 ? MAX_PAGE_SIZE : Math.min(count, MAX_PAGE_SIZE);
+/**
+ * Reads pages until there are `count` alerts that are not ignored, or no pages
+ * are left.
+ */
+const collectAlerts = async (pages, toAlert, count, ignoreList) => {
+    const alerts = [];
+    for await (const { data } of pages) {
+        alerts.push(...(0, exports.filterIgnoredAlerts)(data.map(toAlert), ignoreList));
+        if (alerts.length >= count)
+            break;
+    }
+    return alerts.slice(0, count);
+};
+const fetchRepositoryAlerts = async (gitHubPersonalAccessToken, repositoryName, repositoryOwner, severity, ecosystem, count, ignoreList = []) => {
     const octokit = new rest_1.Octokit({
         auth: gitHubPersonalAccessToken,
         request: {
             fetch,
         },
     });
-    const response = await octokit.dependabot.listAlertsForRepo({
+    const pages = octokit.paginate.iterator(octokit.dependabot.listAlertsForRepo, {
         owner: repositoryOwner,
         repo: repositoryName,
         state: 'open',
         severity,
         ecosystem: ecosystem.length > 0 ? ecosystem : undefined,
-        per_page: count,
+        per_page: getPageSize(count, ignoreList),
     });
-    const alerts = response.data.map((dependabotAlert) => (0, entities_1.toRepositoryAlert)(dependabotAlert, repositoryName, repositoryOwner));
-    return alerts;
+    return collectAlerts(pages, (dependabotAlert) => (0, entities_1.toRepositoryAlert)(dependabotAlert, repositoryName, repositoryOwner), count, ignoreList);
 };
 exports.fetchRepositoryAlerts = fetchRepositoryAlerts;
-const fetchOrgAlerts = async (gitHubPersonalAccessToken, org, severity, ecosystem, count) => {
+const fetchOrgAlerts = async (gitHubPersonalAccessToken, org, severity, ecosystem, count, ignoreList = []) => {
     const octokit = new rest_1.Octokit({
         auth: gitHubPersonalAccessToken,
         request: {
             fetch,
         },
     });
-    const response = await octokit.dependabot.listAlertsForOrg({
+    const pages = octokit.paginate.iterator(octokit.dependabot.listAlertsForOrg, {
         org,
         state: 'open',
         severity,
         ecosystem: ecosystem.length > 0 ? ecosystem : undefined,
-        per_page: count,
+        per_page: getPageSize(count, ignoreList),
     });
-    const alerts = response.data.map((dependabotOrgAlert) => (0, entities_1.toOrgAlert)(dependabotOrgAlert));
-    return alerts;
+    return collectAlerts(pages, entities_1.toOrgAlert, count, ignoreList);
 };
 exports.fetchOrgAlerts = fetchOrgAlerts;
-const fetchEnterpriseAlerts = async (gitHubPersonalAccessToken, enterprise, severity, ecosystem, count) => {
+const fetchEnterpriseAlerts = async (gitHubPersonalAccessToken, enterprise, severity, ecosystem, count, ignoreList = []) => {
     const octokit = new rest_1.Octokit({
         auth: gitHubPersonalAccessToken,
         request: {
             fetch,
         },
     });
-    const response = await octokit.dependabot.listAlertsForEnterprise({
+    const pages = octokit.paginate.iterator(octokit.dependabot.listAlertsForEnterprise, {
         enterprise,
         state: 'open',
         severity,
         ecosystem: ecosystem.length > 0 ? ecosystem : undefined,
-        per_page: count,
+        per_page: getPageSize(count, ignoreList),
     });
-    const alerts = response.data.map((dependabotEnterpriseAlert) => (0, entities_1.toEnterpriseAlert)(dependabotEnterpriseAlert));
-    return alerts;
+    return collectAlerts(pages, entities_1.toEnterpriseAlert, count, ignoreList);
 };
 exports.fetchEnterpriseAlerts = fetchEnterpriseAlerts;
 //# sourceMappingURL=fetch-alerts.js.map
@@ -144694,21 +144720,24 @@ async function run() {
         const emailTransportSmtpUser = (0, core_1.getInput)('email_transport_smtp_user');
         const emailTransportSmtpPassword = (0, core_1.getInput)('email_transport_smtp_password');
         const count = parseInt((0, core_1.getInput)('count'), 10);
+        // Without this, the run would pass without sending anything
+        if (!(count >= 1)) {
+            throw new Error(`Invalid count "${(0, core_1.getInput)('count')}": use a whole number, 1 or more`);
+        }
         const severity = (0, utils_1.parseList)((0, core_1.getInput)('severity')).join(',');
         const ecosystem = (0, utils_1.parseList)((0, core_1.getInput)('ecosystem')).join(',');
         const ignoreList = (0, utils_1.parseList)((0, core_1.getInput)('ignore'));
         let alerts = [];
         if (org) {
-            alerts = await (0, fetch_alerts_1.fetchOrgAlerts)(token, org, severity, ecosystem, count);
+            alerts = await (0, fetch_alerts_1.fetchOrgAlerts)(token, org, severity, ecosystem, count, ignoreList);
         }
         else if (enterprise) {
-            alerts = await (0, fetch_alerts_1.fetchEnterpriseAlerts)(token, enterprise, severity, ecosystem, count);
+            alerts = await (0, fetch_alerts_1.fetchEnterpriseAlerts)(token, enterprise, severity, ecosystem, count, ignoreList);
         }
         else {
             const { owner, repo } = github_1.context.repo;
-            alerts = await (0, fetch_alerts_1.fetchRepositoryAlerts)(token, repo, owner, severity, ecosystem, count);
+            alerts = await (0, fetch_alerts_1.fetchRepositoryAlerts)(token, repo, owner, severity, ecosystem, count, ignoreList);
         }
-        alerts = (0, fetch_alerts_1.filterIgnoredAlerts)(alerts, ignoreList);
         if (alerts.length > 0) {
             if (microsoftTeamsWebhookUrl) {
                 await deliver('Microsoft Teams', () => (0, destinations_1.sendAlertsToMicrosoftTeams)(microsoftTeamsWebhookUrl, alerts));

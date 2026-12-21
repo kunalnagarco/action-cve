@@ -120,86 +120,127 @@ const mockRawOrgEnterpriseAlert: DependabotOrgAlert = {
   },
 }
 
-const mockListAlertsForRepo = vi.hoisted(() => vi.fn())
-const mockListAlertsForOrg = vi.hoisted(() => vi.fn())
-const mockListAlertsForEnterprise = vi.hoisted(() => vi.fn())
+// The real client runs against a stubbed fetch, so these tests cover the paging
+const mockFetch = vi.fn<(url: string) => Promise<Response>>()
+vi.stubGlobal('fetch', mockFetch)
 
-vi.mock('@octokit/rest', () => ({
-  Octokit: vi.fn().mockImplementation(function () {
-    return {
-      dependabot: {
-        listAlertsForRepo: mockListAlertsForRepo,
-        listAlertsForOrg: mockListAlertsForOrg,
-        listAlertsForEnterprise: mockListAlertsForEnterprise,
+/** Serves alerts the way GitHub does: up to 100 per page, linked by cursor. */
+const serveAlerts = (packageNames: string[]): void => {
+  mockFetch.mockImplementation(async (requestUrl) => {
+    const url = new URL(requestUrl)
+    const perPage = Number(url.searchParams.get('per_page'))
+    if (perPage > 100) return Response.json({ message: 'per_page must be between 0 and 100' }, { status: 400 })
+    const start = Number(url.searchParams.get('after') ?? 0)
+    const end = start + perPage
+    const body = packageNames.slice(start, end).map((name) => ({
+      ...mockRawOrgEnterpriseAlert,
+      security_vulnerability: {
+        ...mockRawAlert.security_vulnerability,
+        package: { ecosystem: 'npm', name },
       },
-    }
-  }),
-}))
+    }))
+    url.searchParams.set('after', String(end))
+    const headers: HeadersInit = end < packageNames.length ? { link: `<${url}>; rel="next"` } : {}
+    return Response.json(body, { headers })
+  })
+}
+
+const requestedUrls = (): URL[] => mockFetch.mock.calls.map(([url]) => new URL(url))
+
+const createNames = (count: number): string[] => Array.from({ length: count }, (_, i) => `package-${i}`)
 
 beforeEach(() => {
-  mockListAlertsForRepo.mockResolvedValue({ data: [mockRawAlert] })
-  mockListAlertsForOrg.mockResolvedValue({ data: [mockRawOrgEnterpriseAlert] })
-  mockListAlertsForEnterprise.mockResolvedValue({ data: [mockRawOrgEnterpriseAlert] })
+  mockFetch.mockReset()
+  serveAlerts(['lodash'])
 })
 
-describe('fetchRepositoryAlerts', () => {
+const sources = [
+  {
+    name: 'fetchRepositoryAlerts',
+    path: '/repos/my-org/my-repo/dependabot/alerts',
+    fetchAlerts: (severity: string, ecosystem: string, count: number, ignoreList?: string[]) =>
+      fetchRepositoryAlerts('token', 'my-repo', 'my-org', severity, ecosystem, count, ignoreList),
+  },
+  {
+    name: 'fetchOrgAlerts',
+    path: '/orgs/my-org/dependabot/alerts',
+    fetchAlerts: (severity: string, ecosystem: string, count: number, ignoreList?: string[]) =>
+      fetchOrgAlerts('token', 'my-org', severity, ecosystem, count, ignoreList),
+  },
+  {
+    name: 'fetchEnterpriseAlerts',
+    path: '/enterprises/my-enterprise/dependabot/alerts',
+    fetchAlerts: (severity: string, ecosystem: string, count: number, ignoreList?: string[]) =>
+      fetchEnterpriseAlerts('token', 'my-enterprise', severity, ecosystem, count, ignoreList),
+  },
+]
+
+describe.each(sources)('$name', ({ path, fetchAlerts }) => {
   it('returns mapped alerts', async () => {
-    const alerts = await fetchRepositoryAlerts('token', 'my-repo', 'my-org', '', '', 20)
+    const alerts = await fetchAlerts('', '', 20)
     expect(alerts).toHaveLength(1)
     expect(alerts[0].packageName).toBe('lodash')
     expect(alerts[0].repository).toEqual({ name: 'my-repo', owner: 'my-org' })
   })
 
-  it('passes ecosystem as undefined when empty', async () => {
-    await fetchRepositoryAlerts('token', 'my-repo', 'my-org', '', '', 20)
-    expect(mockListAlertsForRepo).toHaveBeenCalledWith(
-      expect.objectContaining({ ecosystem: undefined }),
-    )
+  it('asks for open alerts matching the filters', async () => {
+    await fetchAlerts('high,critical', 'npm', 5)
+    const [url] = requestedUrls()
+    expect(url.pathname).toBe(path)
+    expect(Object.fromEntries(url.searchParams)).toEqual({
+      state: 'open',
+      severity: 'high,critical',
+      ecosystem: 'npm',
+      per_page: '5',
+    })
   })
 
-  it('passes ecosystem when provided', async () => {
-    await fetchRepositoryAlerts('token', 'my-repo', 'my-org', '', 'npm', 20)
-    expect(mockListAlertsForRepo).toHaveBeenCalledWith(
-      expect.objectContaining({ ecosystem: 'npm' }),
-    )
+  it('leaves ecosystem out when empty', async () => {
+    await fetchAlerts('', '', 20)
+    expect(requestedUrls()[0].searchParams.has('ecosystem')).toBe(false)
   })
 
-  it('passes count as per_page', async () => {
-    await fetchRepositoryAlerts('token', 'my-repo', 'my-org', '', '', 5)
-    expect(mockListAlertsForRepo).toHaveBeenCalledWith(
-      expect.objectContaining({ per_page: 5 }),
-    )
-  })
-})
-
-describe('fetchOrgAlerts', () => {
-  it('returns mapped alerts', async () => {
-    const alerts = await fetchOrgAlerts('token', 'my-org', '', '', 20)
-    expect(alerts).toHaveLength(1)
-    expect(alerts[0].packageName).toBe('lodash')
-    expect(alerts[0].repository).toEqual({ name: 'my-repo', owner: 'my-org' })
+  it('makes one request when one page is enough', async () => {
+    serveAlerts(createNames(300))
+    const alerts = await fetchAlerts('', '', 20)
+    expect(alerts.map((alert) => alert.packageName)).toEqual(createNames(20))
+    expect(mockFetch).toHaveBeenCalledTimes(1)
   })
 
-  it('passes ecosystem as undefined when empty', async () => {
-    await fetchOrgAlerts('token', 'my-org', '', '', 20)
-    expect(mockListAlertsForOrg).toHaveBeenCalledWith(
-      expect.objectContaining({ ecosystem: undefined }),
-    )
-  })
-})
-
-describe('fetchEnterpriseAlerts', () => {
-  it('returns mapped alerts', async () => {
-    const alerts = await fetchEnterpriseAlerts('token', 'my-enterprise', '', '', 20)
-    expect(alerts).toHaveLength(1)
-    expect(alerts[0].packageName).toBe('lodash')
+  it('reads more pages for counts above 100', async () => {
+    serveAlerts(createNames(400))
+    const alerts = await fetchAlerts('', '', 250)
+    expect(alerts.map((alert) => alert.packageName)).toEqual(createNames(250))
+    expect(mockFetch).toHaveBeenCalledTimes(3)
   })
 
-  it('passes ecosystem as undefined when empty', async () => {
-    await fetchEnterpriseAlerts('token', 'my-enterprise', '', '', 20)
-    expect(mockListAlertsForEnterprise).toHaveBeenCalledWith(
-      expect.objectContaining({ ecosystem: undefined }),
-    )
+  it('returns everything when there are fewer alerts than count', async () => {
+    serveAlerts(createNames(130))
+    expect(await fetchAlerts('', '', 500)).toHaveLength(130)
+  })
+
+  it('does not count ignored packages towards count', async () => {
+    serveAlerts([...Array<string>(120).fill('lodash'), ...createNames(50)])
+    const alerts = await fetchAlerts('', '', 20, ['lodash'])
+    expect(alerts.map((alert) => alert.packageName)).toEqual(createNames(20))
+    expect(mockFetch).toHaveBeenCalledTimes(2)
+  })
+
+  it('returns nothing when every alert is ignored', async () => {
+    serveAlerts(Array<string>(150).fill('lodash'))
+    expect(await fetchAlerts('', '', 20, ['lodash'])).toEqual([])
+  })
+
+  it('rejects when a later page fails', async () => {
+    serveAlerts(createNames(200))
+    const serve = mockFetch.getMockImplementation()
+    let calls = 0
+    mockFetch.mockImplementation(async (url) => {
+      calls += 1
+      if (calls === 1 && serve) return serve(url)
+      return Response.json({ message: 'Server Error' }, { status: 500 })
+    })
+    await expect(fetchAlerts('', '', 200)).rejects.toThrow('Server Error')
   })
 })
 

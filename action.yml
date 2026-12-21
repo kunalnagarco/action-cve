@@ -45,7 +45,7 @@ inputs:
   email_transport_smtp_password:
     description: 'SMTP password'
   count:
-    description: 'Number of vulnerability alerts to send'
+    description: 'Maximum number of vulnerability alerts to send, not counting ignored packages'
     default: '20'
   severity:
     description: 'Comma separated list of severities. E.g. low,medium,high,critical'

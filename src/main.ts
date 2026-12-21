@@ -15,7 +15,6 @@ import {
   fetchRepositoryAlerts,
   fetchOrgAlerts,
   fetchEnterpriseAlerts,
-  filterIgnoredAlerts,
 } from './fetch-alerts'
 import { Alert } from './entities'
 import { parseList } from './utils'
@@ -66,13 +65,26 @@ async function run(): Promise<void> {
     const emailTransportSmtpUser = getInput('email_transport_smtp_user')
     const emailTransportSmtpPassword = getInput('email_transport_smtp_password')
     const count = parseInt(getInput('count'), 10)
+    // Without this, the run would pass without sending anything
+    if (!(count >= 1)) {
+      throw new Error(
+        `Invalid count "${getInput('count')}": use a whole number, 1 or more`,
+      )
+    }
     const severity = parseList(getInput('severity')).join(',')
     const ecosystem = parseList(getInput('ecosystem')).join(',')
     const ignoreList = parseList(getInput('ignore'))
 
     let alerts: Alert[] = []
     if (org) {
-      alerts = await fetchOrgAlerts(token, org, severity, ecosystem, count)
+      alerts = await fetchOrgAlerts(
+        token,
+        org,
+        severity,
+        ecosystem,
+        count,
+        ignoreList,
+      )
     } else if (enterprise) {
       alerts = await fetchEnterpriseAlerts(
         token,
@@ -80,6 +92,7 @@ async function run(): Promise<void> {
         severity,
         ecosystem,
         count,
+        ignoreList,
       )
     } else {
       const { owner, repo } = context.repo
@@ -90,9 +103,9 @@ async function run(): Promise<void> {
         severity,
         ecosystem,
         count,
+        ignoreList,
       )
     }
-    alerts = filterIgnoredAlerts(alerts, ignoreList)
     if (alerts.length > 0) {
       if (microsoftTeamsWebhookUrl) {
         await deliver('Microsoft Teams', () =>

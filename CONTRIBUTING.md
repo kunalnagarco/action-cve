@@ -28,10 +28,9 @@ yarn test
 A run goes through these steps:
 
 1. `src/main.ts` reads the inputs and picks the source: organization, enterprise or current repository.
-2. `src/fetch-alerts.ts` calls the GitHub REST API for open alerts. GitHub applies `severity`, `ecosystem` and `count`.
+2. `src/fetch-alerts.ts` calls the GitHub REST API for open alerts. GitHub applies `severity` and `ecosystem`. The action leaves out the packages in `ignore` and reads more pages until it has `count` alerts.
 3. `src/entities/` converts each API response into the `Alert` type the rest of the code uses.
-4. `filterIgnoredAlerts` removes the packages in `ignore`.
-5. `src/main.ts` calls each configured destination in `src/destinations/`, one after another.
+4. `src/main.ts` calls each configured destination in `src/destinations/`, one after another.
 
 GitHub runs the bundle in `dist`, not `src`.
 

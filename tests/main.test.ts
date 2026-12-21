@@ -75,17 +75,17 @@ afterEach(() => {
 describe('alert source', () => {
   it('reads the current repository by default', async () => {
     await runAction({})
-    expect(fetchers.fetchRepositoryAlerts).toHaveBeenCalledWith('token', 'my-repo', 'my-org', '', '', 20)
+    expect(fetchers.fetchRepositoryAlerts).toHaveBeenCalledWith('token', 'my-repo', 'my-org', '', '', 20, [])
   })
 
   it('reads the organization when org is set', async () => {
     await runAction({ org: 'acme' })
-    expect(fetchers.fetchOrgAlerts).toHaveBeenCalledWith('token', 'acme', '', '', 20)
+    expect(fetchers.fetchOrgAlerts).toHaveBeenCalledWith('token', 'acme', '', '', 20, [])
   })
 
   it('reads the enterprise when enterprise is set', async () => {
     await runAction({ enterprise: 'megacorp' })
-    expect(fetchers.fetchEnterpriseAlerts).toHaveBeenCalledWith('token', 'megacorp', '', '', 20)
+    expect(fetchers.fetchEnterpriseAlerts).toHaveBeenCalledWith('token', 'megacorp', '', '', 20, [])
   })
 
   it.each([new Error('Not Found'), 'Not Found'])('fails the run when fetching rejects with %o', async (reason) => {
@@ -106,12 +106,32 @@ describe('list inputs', () => {
       'critical,high',
       'npm,pip',
       20,
+      [],
     )
   })
 
-  it('ignores packages listed with spaces', async () => {
-    await runAction({ ignore: 'lodash, axios', slack_webhook: 'slack-url' })
-    expect(destinations.sendAlertsToSlack).toHaveBeenCalledWith('slack-url', [alerts[2]])
+  it.each([
+    ['repository', {}, fetchers.fetchRepositoryAlerts],
+    ['organization', { org: 'acme' }, fetchers.fetchOrgAlerts],
+    ['enterprise', { enterprise: 'megacorp' }, fetchers.fetchEnterpriseAlerts],
+  ])('passes ignored packages without spaces when reading the %s', async (_, source, fetcher) => {
+    await runAction({ ...source, ignore: 'lodash, axios' })
+    expect(fetcher.mock.lastCall?.at(-1)).toEqual(['lodash', 'axios'])
+  })
+})
+
+describe('count', () => {
+  it('passes counts above 100 on', async () => {
+    await runAction({ count: '250' })
+    expect(fetchers.fetchRepositoryAlerts).toHaveBeenCalledWith('token', 'my-repo', 'my-org', '', '', 250, [])
+  })
+
+  it.each(['0', '-5', 'all', ''])('fails the run when count is "%s"', async (count) => {
+    await runAction({ ...ALL_DESTINATIONS, count })
+    expect(core.setFailed).toHaveBeenCalledWith(
+      new Error(`Invalid count "${count}": use a whole number, 1 or more`),
+    )
+    expect(fetchers.fetchRepositoryAlerts).not.toHaveBeenCalled()
   })
 })
 

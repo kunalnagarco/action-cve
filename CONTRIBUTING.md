@@ -60,6 +60,12 @@ Check the service's message size limit, and test with many alerts as well as one
 
 The pull request description becomes the commit body when it is squash-merged. A line that starts with "breaking change", in any letter case, publishes a major release whatever the prefix is. GitHub also wraps long lines, so leave the phrase out entirely unless you want a major release. v2.0.0 was published by mistake this way.
 
+## Smoke tests
+
+The [smoke test](.github/workflows/smoke-test.yml) runs the built action against real and simulated destinations. It runs automatically on pull requests from this repository that change the action or its dependencies, and weekly on `main`. Those runs post to the Slack test channel, check what Teams, Zenduty and email would receive, and check that rejected keys fail the run.
+
+Pull requests from forks get no secrets, so a maintainer runs the smoke test on them by hand. To try it on a branch of your own fork, add a `SLACK_WEBHOOK` and a `PERSONAL_ACCESS_TOKEN` secret to the fork.
+
 ## Repository secrets
 
-CI runs the action against this repository and needs a `PERSONAL_ACCESS_TOKEN` secret that can read its Dependabot alerts. Releases use the built-in `GITHUB_TOKEN`.
+CI runs the action against this repository and needs a `PERSONAL_ACCESS_TOKEN` secret that can read its Dependabot alerts. The smoke test also uses `SLACK_WEBHOOK` and `PAGER_DUTY_INTEGRATION_KEY`; its header lists every secret it can use. Releases use the built-in `GITHUB_TOKEN`.

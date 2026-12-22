@@ -2,10 +2,20 @@
 # destination that has secrets configured, using the action built from `ref`.
 # Use it to check a branch before merging changes to a destination.
 #
-# Trigger: manual only (Actions tab > Smoke test destinations > Run workflow,
-# or `gh workflow run smoke-test.yml -f ref=<branch>`). To test some
-# destinations only, add `-f destinations=slack,teams`; `none` runs only the
-# failure checks.
+# Triggers:
+#   manual       Actions tab > Smoke test destinations > Run workflow, or
+#                `gh workflow run smoke-test.yml -f ref=<branch>`. To test some
+#                destinations only, add `-f destinations=slack,teams`; `none`
+#                runs only the failure checks.
+#   pull request when a pull request from this repository changes the action,
+#                its dependencies or this test. Pull requests from forks and
+#                from Dependabot get no secrets, so they are skipped.
+#   weekly       on main, Mondays at 06:00 UTC, to catch a destination
+#                changing its API. GitHub stops scheduled runs after 60 days
+#                without activity in the repository.
+# Automatic runs send 100 alerts to the destinations in AUTOMATIC_DESTINATIONS
+# below and run the failure checks. PagerDuty is left out so that they don't
+# page anyone.
 #
 # This sends real messages. Point the secrets at test channels and test
 # services, not production on-call rotations.
@@ -57,6 +67,17 @@
 name: Smoke test destinations
 
 on:
+  pull_request:
+    paths:
+      - 'src/**'
+      - action.yml
+      - package.json
+      - yarn.lock
+      - .nvmrc
+      - .github/workflows/smoke-test.yml
+      - '.github/smoke-test/**'
+  schedule:
+    - cron: '0 6 * * 1'
   workflow_dispatch:
     inputs:
       ref:
@@ -76,16 +97,26 @@ on:
         type: boolean
         default: true
 
+# Manual and weekly runs share one group, so their messages don't interleave
+# in the test channel. A new push to a pull request cancels that pull
+# request's earlier run.
 concurrency:
-  group: smoke-test
+  group: ${{ github.event_name == 'pull_request' && format('smoke-test-pr-{0}', github.event.pull_request.number) || 'smoke-test' }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
   smoke-test:
+    if: ${{ github.event_name != 'pull_request' || (github.event.pull_request.head.repo.full_name == github.repository && github.actor != 'dependabot[bot]') }}
     runs-on: ubuntu-latest
     timeout-minutes: 15
     permissions:
       contents: read
     env:
+      AUTOMATIC_DESTINATIONS: slack,teams-offline,zenduty-offline,email-offline
+      # Inputs are empty on automatic runs, so fall back to their settings.
+      # An empty ref checks out the pull request's merge commit, or main.
+      COUNT: ${{ inputs.count || '100' }}
+      FAILURE_CHECKS: ${{ github.event_name != 'workflow_dispatch' || inputs.failure_checks }}
       HAS_SLACK: ${{ secrets.SLACK_WEBHOOK != '' }}
       HAS_TEAMS: ${{ secrets.MICROSOFT_TEAMS_WEBHOOK != '' }}
       HAS_PAGER_DUTY: ${{ secrets.PAGER_DUTY_INTEGRATION_KEY != '' }}
@@ -115,6 +146,9 @@ jobs:
         env:
           DESTINATIONS: ${{ inputs.destinations }}
         run: |
+          if [ "$GITHUB_EVENT_NAME" != workflow_dispatch ]; then
+            DESTINATIONS=$AUTOMATIC_DESTINATIONS
+          fi
           all="slack teams teams-offline pagerduty zenduty zenduty-api zenduty-offline email-smtp email-ses email-offline"
           requested=$(printf '%s' "$DESTINATIONS" | tr '[:upper:]' '[:lower:]' | tr -d '[:space:]')
           case "$requested" in
@@ -195,14 +229,14 @@ jobs:
         uses: ./
         with:
           token: ${{ secrets.PERSONAL_ACCESS_TOKEN }}
-          count: ${{ inputs.count }}
+          count: ${{ env.COUNT }}
           slack_webhook: ${{ secrets.SLACK_WEBHOOK }}
       - name: Microsoft Teams
         if: ${{ !cancelled() && steps.pick.outputs.teams == 'true' }}
         uses: ./
         with:
           token: ${{ secrets.PERSONAL_ACCESS_TOKEN }}
-          count: ${{ inputs.count }}
+          count: ${{ env.COUNT }}
           microsoft_teams_webhook: ${{ secrets.MICROSOFT_TEAMS_WEBHOOK }}
       - name: Microsoft Teams (offline) - start receiver
         if: ${{ !cancelled() && steps.pick.outputs.teams_offline == 'true' }}
@@ -222,7 +256,7 @@ jobs:
         uses: ./
         with:
           token: ${{ secrets.PERSONAL_ACCESS_TOKEN }}
-          count: ${{ inputs.count }}
+          count: ${{ env.COUNT }}
           microsoft_teams_webhook: http://127.0.0.1:8787/
       - name: Microsoft Teams (offline) - check messages
         if: ${{ !cancelled() && steps.teams_offline.outcome == 'success' }}
@@ -232,21 +266,21 @@ jobs:
         uses: ./
         with:
           token: ${{ secrets.PERSONAL_ACCESS_TOKEN }}
-          count: ${{ inputs.count }}
+          count: ${{ env.COUNT }}
           pager_duty_integration_key: ${{ secrets.PAGER_DUTY_INTEGRATION_KEY }}
       - name: Zenduty
         if: ${{ !cancelled() && steps.pick.outputs.zenduty == 'true' }}
         uses: ./
         with:
           token: ${{ secrets.PERSONAL_ACCESS_TOKEN }}
-          count: ${{ inputs.count }}
+          count: ${{ env.COUNT }}
           zenduty_integration_key: ${{ secrets.ZENDUTY_INTEGRATION_KEY }}
       - name: Zenduty (deprecated API)
         if: ${{ !cancelled() && steps.pick.outputs.zenduty_api == 'true' }}
         uses: ./
         with:
           token: ${{ secrets.PERSONAL_ACCESS_TOKEN }}
-          count: ${{ inputs.count }}
+          count: ${{ env.COUNT }}
           zenduty_api_key: ${{ secrets.ZENDUTY_API_KEY }}
           zenduty_service_id: ${{ secrets.ZENDUTY_SERVICE_ID }}
           zenduty_escalation_policy_id: ${{ secrets.ZENDUTY_ESCALATION_POLICY_ID }}
@@ -272,7 +306,7 @@ jobs:
           SMOKE_TEST_ZENDUTY_RECEIVER: http://127.0.0.1:8788
         with:
           token: ${{ secrets.PERSONAL_ACCESS_TOKEN }}
-          count: ${{ inputs.count }}
+          count: ${{ env.COUNT }}
           zenduty_integration_key: ${{ env.ZENDUTY_OFFLINE_INTEGRATION_KEY }}
       - name: Zenduty (offline, deprecated API)
         if: ${{ !cancelled() && steps.zenduty_offline_receiver.outcome == 'success' }}
@@ -282,7 +316,7 @@ jobs:
           SMOKE_TEST_ZENDUTY_RECEIVER: http://127.0.0.1:8788
         with:
           token: ${{ secrets.PERSONAL_ACCESS_TOKEN }}
-          count: ${{ inputs.count }}
+          count: ${{ env.COUNT }}
           zenduty_api_key: ${{ env.ZENDUTY_OFFLINE_API_KEY }}
           zenduty_service_id: ${{ env.ZENDUTY_OFFLINE_SERVICE_ID }}
           zenduty_escalation_policy_id: ${{ env.ZENDUTY_OFFLINE_ESCALATION_POLICY_ID }}
@@ -299,10 +333,10 @@ jobs:
         uses: ./
         with:
           token: ${{ secrets.PERSONAL_ACCESS_TOKEN }}
-          count: ${{ inputs.count }}
+          count: ${{ env.COUNT }}
           email_from: ${{ secrets.EMAIL_FROM }}
           email_list: ${{ secrets.EMAIL_BCC_LIST }}
-          email_subject: action-cve smoke test (${{ inputs.ref }})
+          email_subject: action-cve smoke test (${{ inputs.ref || github.ref_name }})
           email_transport_smtp_user: ${{ secrets.EMAIL_TRANSPORT_SMTP_USER }}
           email_transport_smtp_password: ${{ secrets.EMAIL_TRANSPORT_SMTP_PASSWORD }}
       - name: Email (SES)
@@ -310,10 +344,10 @@ jobs:
         uses: ./
         with:
           token: ${{ secrets.PERSONAL_ACCESS_TOKEN }}
-          count: ${{ inputs.count }}
+          count: ${{ env.COUNT }}
           email_from: ${{ secrets.EMAIL_FROM }}
           email_list: ${{ secrets.EMAIL_BCC_LIST }}
-          email_subject: action-cve smoke test (${{ inputs.ref }})
+          email_subject: action-cve smoke test (${{ inputs.ref || github.ref_name }})
           email_transport_ses_region: ${{ secrets.AWS_SES_REGION }}
           email_transport_ses_access_key_id: ${{ secrets.AWS_SES_ACCESS_KEY_ID }}
           email_transport_ses_secret_access_key: ${{ secrets.AWS_SES_SECRET_ACCESS_KEY }}
@@ -340,7 +374,7 @@ jobs:
         uses: ./
         with:
           token: ${{ secrets.PERSONAL_ACCESS_TOKEN }}
-          count: ${{ inputs.count }}
+          count: ${{ env.COUNT }}
           email_from: ${{ env.EMAIL_OFFLINE_FROM }}
           email_list: ${{ env.EMAIL_OFFLINE_LIST }}
           email_subject: ${{ env.EMAIL_OFFLINE_SUBJECT }}
@@ -356,7 +390,7 @@ jobs:
           AWS_ENDPOINT_URL_SESV2: http://127.0.0.1:8789
         with:
           token: ${{ secrets.PERSONAL_ACCESS_TOKEN }}
-          count: ${{ inputs.count }}
+          count: ${{ env.COUNT }}
           email_from: ${{ env.EMAIL_OFFLINE_FROM }}
           email_list: ${{ env.EMAIL_OFFLINE_LIST }}
           email_subject: ${{ env.EMAIL_OFFLINE_SUBJECT }}
@@ -369,7 +403,6 @@ jobs:
         if: ${{ !cancelled() && steps.email_offline_receivers.outcome == 'success' }}
         env:
           GH_TOKEN: ${{ secrets.PERSONAL_ACCESS_TOKEN }}
-          COUNT: ${{ inputs.count }}
           EXPECTED_FROM: ${{ env.EMAIL_OFFLINE_FROM }}
           EXPECTED_RECIPIENTS: ${{ env.EMAIL_OFFLINE_LIST }}
           EXPECTED_SUBJECT: ${{ env.EMAIL_OFFLINE_SUBJECT }}
@@ -388,7 +421,7 @@ jobs:
       # either of them succeeded, meaning a rejection went unreported.
       - name: PagerDuty with an invalid key (should fail)
         id: pager_duty_invalid
-        if: ${{ !cancelled() && inputs.failure_checks }}
+        if: ${{ !cancelled() && env.FAILURE_CHECKS == 'true' }}
         continue-on-error: true
         uses: ./
         with:
@@ -397,7 +430,7 @@ jobs:
           pager_duty_integration_key: smoke-test-invalid-key
       - name: Zenduty with an invalid key (should fail)
         id: zenduty_invalid
-        if: ${{ !cancelled() && inputs.failure_checks }}
+        if: ${{ !cancelled() && env.FAILURE_CHECKS == 'true' }}
         continue-on-error: true
         uses: ./
         with:
@@ -405,7 +438,7 @@ jobs:
           count: 1
           zenduty_integration_key: 00000000-0000-0000-0000-000000000000
       - name: Check that rejections were reported
-        if: ${{ !cancelled() && inputs.failure_checks }}
+        if: ${{ !cancelled() && env.FAILURE_CHECKS == 'true' }}
         env:
           PAGER_DUTY: ${{ steps.pager_duty_invalid.outcome }}
           ZENDUTY: ${{ steps.zenduty_invalid.outcome }}

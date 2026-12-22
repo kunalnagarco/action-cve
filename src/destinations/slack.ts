@@ -1,9 +1,8 @@
-import { IncomingWebhook } from '@slack/webhook'
 import { KnownBlock } from '@slack/types'
 
 import { ACTION_ICON, ACTION_SHORT_SUMMARY } from '../constants'
 import { Alert, getFullRepositoryNameFromAlert } from '../entities'
-import { splitIntoParts } from '../utils'
+import { request, splitIntoParts } from '../utils'
 
 /** Slack allows 50 blocks per message. The heading and divider use two. */
 export const MAX_ALERTS_PER_MESSAGE_SLACK = 48
@@ -72,7 +71,6 @@ export const sendAlertsToSlack = async (
   alerts: Alert[],
 ): Promise<void> => {
   if (alerts.length === 0) return
-  const webhook = new IncomingWebhook(webhookUrl)
   const heading = `You have ${alerts.length} vulnerabilities in *${getFullRepositoryNameFromAlert(alerts[0])}*`
   const parts = splitIntoParts(alerts, fitsInOneMessage)
 
@@ -82,14 +80,22 @@ export const sendAlertsToSlack = async (
       parts.length > 1
         ? `${heading} (part ${i + 1} of ${parts.length})`
         : heading
-    await webhook.send({
-      blocks: [
-        createSummaryBlock(partHeading),
-        createDividerBlock(),
-        ...parts[i].map(createAlertBlock),
-      ],
-      icon_url: ACTION_ICON,
-      username: ACTION_SHORT_SUMMARY,
+    // Slack explains a rejection in the response body, such as
+    // `invalid_blocks`, and request() adds it to the error
+    await request(webhookUrl, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+      },
+      body: JSON.stringify({
+        blocks: [
+          createSummaryBlock(partHeading),
+          createDividerBlock(),
+          ...parts[i].map(createAlertBlock),
+        ],
+        icon_url: ACTION_ICON,
+        username: ACTION_SHORT_SUMMARY,
+      }),
     })
   }
 }

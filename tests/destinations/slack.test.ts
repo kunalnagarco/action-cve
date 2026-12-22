@@ -8,13 +8,11 @@ const SLACK_BASE = 'https://hooks' + '.slack.com/services'
 const VALID_SLACK_URL = `${SLACK_BASE}/TXXXXXXXXXX/BXXXXXXXXXX/XXXXXXXXXXXXXXXXXXXXXXXX`
 const STUB_SLACK_URL = `${SLACK_BASE}/T/B/x`
 
-const mockSend = vi.hoisted(() => vi.fn().mockResolvedValue(undefined))
+const mockFetch = vi.fn<(url: string, options: RequestInit) => Promise<Response>>()
+vi.stubGlobal('fetch', mockFetch)
 
-vi.mock('@slack/webhook', () => ({
-  IncomingWebhook: vi.fn().mockImplementation(function () {
-    return { send: mockSend }
-  }),
-}))
+// Slack answers a successful webhook post with 200 and the text "ok"
+const accepted = (): Promise<Response> => Promise.resolve(new Response('ok'))
 
 const mockAlert: Alert = {
   repository: { name: 'my-repo', owner: 'my-org' },
@@ -46,7 +44,8 @@ const createAlerts = (count: number, summary = 'Prototype Pollution'): Alert[] =
     advisory: mockAlert.advisory && { ...mockAlert.advisory, summary },
   }))
 
-const sentMessages = (): SentMessage[] => mockSend.mock.calls.map(([message]) => message)
+const sentMessages = (): SentMessage[] =>
+  mockFetch.mock.calls.map(([, options]) => JSON.parse(String(options.body)))
 
 const textOf = (message: SentMessage): string =>
   message.blocks.map((block) => block.text?.text ?? '').join('')
@@ -55,8 +54,8 @@ const sentPackages = (): string[] =>
   sentMessages().flatMap((message) => textOf(message).match(/package-\d+-end/g) ?? [])
 
 beforeEach(() => {
-  mockSend.mockReset()
-  mockSend.mockResolvedValue(undefined)
+  mockFetch.mockReset()
+  mockFetch.mockImplementation(accepted)
 })
 
 describe('validateSlackWebhookUrl', () => {
@@ -76,20 +75,23 @@ describe('validateSlackWebhookUrl', () => {
 describe('sendAlertsToSlack', () => {
   it('does nothing when alerts array is empty', async () => {
     await sendAlertsToSlack(STUB_SLACK_URL, [])
-    expect(mockSend).not.toHaveBeenCalled()
+    expect(mockFetch).not.toHaveBeenCalled()
   })
 
   it('calls webhook.send with blocks when alerts are present', async () => {
     await sendAlertsToSlack(STUB_SLACK_URL, [mockAlert])
-    expect(mockSend).toHaveBeenCalledTimes(1)
-    const payload = mockSend.mock.calls[0][0]
+    expect(mockFetch).toHaveBeenCalledTimes(1)
+    const [url, options] = mockFetch.mock.calls[0]
+    expect(url).toBe(STUB_SLACK_URL)
+    expect(options).toMatchObject({ method: 'POST', headers: { 'Content-Type': 'application/json' } })
+    const [payload] = sentMessages()
     expect(payload.blocks).toBeDefined()
     expect(payload.blocks.length).toBeGreaterThan(0)
   })
 
   it('includes a summary block mentioning the alert count', async () => {
     await sendAlertsToSlack(STUB_SLACK_URL, [mockAlert])
-    const payload = mockSend.mock.calls[0][0]
+    const [payload] = sentMessages()
     const summaryBlock = payload.blocks[0]
     expect(summaryBlock.text.text).toContain('1')
     expect(summaryBlock.text.text).toContain('my-org/my-repo')
@@ -97,7 +99,7 @@ describe('sendAlertsToSlack', () => {
 
   it('includes an alert block with package details', async () => {
     await sendAlertsToSlack(STUB_SLACK_URL, [mockAlert])
-    const payload = mockSend.mock.calls[0][0]
+    const [payload] = sentMessages()
     const alertBlock = payload.blocks[2]
     expect(alertBlock.text.text).toContain('lodash')
     expect(alertBlock.text.text).toContain('CRITICAL')
@@ -137,10 +139,12 @@ describe('sendAlertsToSlack', () => {
   })
 
   it('stops and rejects when Slack refuses a part', async () => {
-    mockSend.mockResolvedValueOnce(undefined).mockRejectedValueOnce(new Error('statusCode = 400'))
+    mockFetch
+      .mockImplementationOnce(accepted)
+      .mockResolvedValueOnce(new Response('invalid_blocks', { status: 400, statusText: 'Bad Request' }))
     await expect(sendAlertsToSlack(STUB_SLACK_URL, createAlerts(100, 'x'.repeat(300)))).rejects.toThrow(
-      'statusCode = 400',
+      'HTTP 400 Bad Request: invalid_blocks',
     )
-    expect(mockSend).toHaveBeenCalledTimes(2)
+    expect(mockFetch).toHaveBeenCalledTimes(2)
   })
 })

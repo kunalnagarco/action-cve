@@ -1,5 +1,12 @@
 # Changelog
 
+## [2.0.4](https://github.com/kunalnagarco/action-cve/compare/v2.0.3...v2.0.4) (2026-12-22)
+
+
+### Bug Fixes
+
+* include the response body in request errors ([#241](https://github.com/kunalnagarco/action-cve/issues/241)) ([ff1baad](https://github.com/kunalnagarco/action-cve/commit/ff1baad94a245f7382ecc571637af421037776f3))
+
 ## [2.0.3](https://github.com/kunalnagarco/action-cve/compare/v2.0.2...v2.0.3) (2026-12-21)
 
 

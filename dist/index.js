@@ -754,11 +754,31 @@ exports.parseList = parseList;
 "use strict";
 
 Object.defineProperty(exports, "__esModule", ({ value: true }));
-exports.request = void 0;
+exports.request = exports.MAX_ERROR_BODY_LENGTH = void 0;
+/** Enough for a service's error message, without filling the log with a page of HTML */
+exports.MAX_ERROR_BODY_LENGTH = 500;
+/**
+ * Services explain a rejection in the response body, such as Zenduty's
+ * "Subscription has been canceled". Whitespace is collapsed so the reason
+ * stays on one line.
+ */
+const readErrorBody = async (response) => {
+    try {
+        const body = (await response.text()).replace(/\s+/g, ' ').trim();
+        return body.length > exports.MAX_ERROR_BODY_LENGTH
+            ? `${body.slice(0, exports.MAX_ERROR_BODY_LENGTH)}…`
+            : body;
+    }
+    catch {
+        return '';
+    }
+};
 const request = async (url, options) => {
     const response = await fetch(url, { ...options });
     if (!response.ok) {
-        throw new Error(`HTTP ${response.status}: ${response.statusText}`);
+        const status = [response.status, response.statusText].join(' ').trim();
+        const body = await readErrorBody(response);
+        throw new Error(body ? `HTTP ${status}: ${body}` : `HTTP ${status}`);
     }
     return response;
 };

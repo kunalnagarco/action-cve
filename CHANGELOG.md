@@ -6,6 +6,7 @@
 ### Bug Fixes
 
 * apply ignore before count and read more than 100 alerts ([#239](https://github.com/kunalnagarco/action-cve/issues/239)) ([915c484](https://github.com/kunalnagarco/action-cve/commit/915c4844ddc2a4dbbea0bb5b1655492ed0695633))
+* PagerDuty events leave out the full advisory text, so they stay under PagerDuty's 512 KB limit up to roughly 900 alerts instead of about 85. Incidents still show each alert's package, severity, versions, summary and advisory link.
 
 ## [2.0.2](https://github.com/kunalnagarco/action-cve/compare/v2.0.1...v2.0.2) (2026-12-20)
 

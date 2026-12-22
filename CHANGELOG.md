@@ -1,5 +1,12 @@
 # Changelog
 
+## [2.0.5](https://github.com/kunalnagarco/action-cve/compare/v2.0.4...v2.0.5) (2026-12-22)
+
+
+### Bug Fixes
+
+* include Slack's reason when it rejects a message ([#242](https://github.com/kunalnagarco/action-cve/issues/242)) ([6835928](https://github.com/kunalnagarco/action-cve/commit/68359288a3d2730566c9502fed3c0b4a12cbb88c)), closes [#241](https://github.com/kunalnagarco/action-cve/issues/241)
+
 ## [2.0.4](https://github.com/kunalnagarco/action-cve/compare/v2.0.3...v2.0.4) (2026-12-22)
 
 

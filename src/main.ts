@@ -1,5 +1,4 @@
 import { getInput, setFailed } from '@actions/core'
-import { context } from '@actions/github'
 
 import {
   sendAlertsToMicrosoftTeams,
@@ -17,7 +16,7 @@ import {
   fetchEnterpriseAlerts,
 } from './fetch-alerts'
 import { Alert } from './entities'
-import { parseList } from './utils'
+import { getCurrentRepository, parseList } from './utils'
 
 /**
  * Sends to one destination. A failure marks the run as failed but does not
@@ -95,7 +94,7 @@ async function run(): Promise<void> {
         ignoreList,
       )
     } else {
-      const { owner, repo } = context.repo
+      const { owner, repo } = getCurrentRepository()
       alerts = await fetchRepositoryAlerts(
         token,
         repo,

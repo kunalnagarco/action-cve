@@ -23,9 +23,6 @@ vi.mock('@actions/core', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@actions/core')>()),
   setFailed: core.setFailed,
 }))
-vi.mock('@actions/github', () => ({
-  context: { repo: { owner: 'my-org', repo: 'my-repo' } },
-}))
 vi.mock('../src/fetch-alerts', async (importOriginal) => ({
   ...(await importOriginal<typeof import('../src/fetch-alerts')>()),
   ...fetchers,
@@ -63,6 +60,7 @@ const runAction = async (inputs: Record<string, string>): Promise<void> => {
 }
 
 beforeEach(() => {
+  vi.stubEnv('GITHUB_REPOSITORY', 'my-org/my-repo')
   Object.values(fetchers).forEach((fetcher) => fetcher.mockReset().mockResolvedValue(alerts))
   Object.values(destinations).forEach((send) => send.mockReset().mockResolvedValue(undefined))
   destinations.validateSlackWebhookUrl.mockReturnValue(true)

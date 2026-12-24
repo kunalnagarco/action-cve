@@ -45,8 +45,7 @@
     ]
   },
   "dependencies": {
-    "@actions/core": "1.10.1",
-    "@actions/github": "6.0.1",
+    "@actions/core": "2.0.3",
     "@aws-sdk/client-sesv2": "3.1030.0",
     "@octokit/rest": "^20.0.2",
     "@octokit/types": "^13.5.0",
@@ -80,7 +79,7 @@
     "swiper": "^12.0.0",
     "typescript": "5.5.4",
     "typescript-eslint": "^8.58.1",
-    "vitest": "^4.1.4"
+    "vitest": "^4.1.12"
   },
   "packageManager": "yarn@4.1.1"
 }

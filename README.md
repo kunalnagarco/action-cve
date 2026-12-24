@@ -26,7 +26,7 @@ jobs:
   alerts:
     runs-on: ubuntu-latest
     steps:
-      - uses: kunalnagarco/action-cve@v2.0.3
+      - uses: kunalnagarco/action-cve@v2.0.5
         with:
           token: ${{ secrets.PERSONAL_ACCESS_TOKEN }}
           slack_webhook: ${{ secrets.SLACK_WEBHOOK }}
@@ -57,7 +57,7 @@ jobs:
     permissions:
       vulnerability-alerts: read
     steps:
-      - uses: kunalnagarco/action-cve@v2.0.3
+      - uses: kunalnagarco/action-cve@v2.0.5
         with:
           token: ${{ github.token }}
           slack_webhook: ${{ secrets.SLACK_WEBHOOK }}
@@ -73,7 +73,7 @@ steps:
       client-id: ${{ vars.APP_CLIENT_ID }}
       private-key: ${{ secrets.APP_PRIVATE_KEY }}
       owner: ${{ github.repository_owner }}
-  - uses: kunalnagarco/action-cve@v2.0.3
+  - uses: kunalnagarco/action-cve@v2.0.5
     with:
       token: ${{ steps.app-token.outputs.token }}
       org: ${{ github.repository_owner }}
@@ -137,7 +137,7 @@ Nothing is sent unless both `email_from` and `email_list` are set. If the SES an
 
 ## Known limitations
 
-These apply to v2.0.3.
+These apply to v2.0.5.
 
 - **PagerDuty can reject very long lists.** It limits an event to 512 KB, which is roughly 900 alerts. Keep `count` at 800 or below if you use it.
 - **Organization and enterprise messages name one repository in the heading.** The total covers every repository, and each alert lists its own.

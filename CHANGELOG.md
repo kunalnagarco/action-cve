@@ -1,5 +1,12 @@
 # Changelog
 
+## [2.0.6](https://github.com/kunalnagarco/action-cve/compare/v2.0.5...v2.0.6) (2026-12-24)
+
+
+### Bug Fixes
+
+* patch the vulnerable dependencies bundled into the action ([#245](https://github.com/kunalnagarco/action-cve/issues/245)) ([bc0e880](https://github.com/kunalnagarco/action-cve/commit/bc0e8801fcf4b139c7f1859cf807f300b3cfbea9))
+
 ## [2.0.5](https://github.com/kunalnagarco/action-cve/compare/v2.0.4...v2.0.5) (2026-12-22)
 
 

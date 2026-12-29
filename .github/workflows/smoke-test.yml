@@ -10,8 +10,11 @@
 #   pull request when a pull request from this repository changes the action,
 #                its dependencies or this test. Pull requests from forks and
 #                from Dependabot get no secrets, so they are skipped.
-#   weekly       on main, Mondays at 06:00 UTC, to catch a destination
-#                changing its API. GitHub stops scheduled runs after 60 days
+#   weekly       on main, Mondays at about 06:23 UTC, to catch a destination
+#                changing its API. GitHub delays or drops scheduled runs at
+#                busy times, and the start of each hour is the busiest, so the
+#                cron uses an odd minute. A run can still start late or be
+#                skipped. GitHub also stops scheduled runs after 60 days
 #                without activity in the repository.
 # Automatic runs send 100 alerts to the destinations in AUTOMATIC_DESTINATIONS
 # below and run the failure checks. PagerDuty is left out so that they don't
@@ -77,7 +80,7 @@ on:
       - .github/workflows/smoke-test.yml
       - '.github/smoke-test/**'
   schedule:
-    - cron: '0 6 * * 1'
+    - cron: '23 6 * * 1'
   workflow_dispatch:
     inputs:
       ref:

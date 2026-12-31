@@ -55,7 +55,7 @@ Check the service's message size limit, and test with many alerts as well as one
 | --- | --- |
 | `fix:`, `chore:`, `refactor:` | Patch |
 | `feat:` | Minor |
-| `feat!:` or a `BREAKING CHANGE:` footer | Major |
+| `!` after any prefix (`feat!:`, `fix!:`, `chore!:`) or a `BREAKING CHANGE:` footer | Major |
 | `docs:`, `test:`, `ci:`, `chore(deps):` | None |
 
 Renovate uses `chore(deps):` for updates that don't change what the action ships: dev dependencies, GitHub Actions versions and monthly lock file maintenance. Those merge without a release, and their changes go out with the next one. Updates to runtime dependencies, security updates included, use `fix(deps):` and still publish a patch release.

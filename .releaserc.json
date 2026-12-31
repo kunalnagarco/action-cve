@@ -6,6 +6,7 @@
       {
         "preset": "conventionalcommits",
         "releaseRules": [
+          { "breaking": true, "release": "major" },
           { "type": "chore", "scope": null, "release": "patch" },
           { "type": "chore", "scope": "!deps", "release": "patch" },
           { "type": "refactor", "release": "patch" }

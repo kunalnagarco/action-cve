@@ -56,7 +56,9 @@ Check the service's message size limit, and test with many alerts as well as one
 | `fix:`, `chore:`, `refactor:` | Patch |
 | `feat:` | Minor |
 | `feat!:` or a `BREAKING CHANGE:` footer | Major |
-| `docs:`, `test:`, `ci:` | None |
+| `docs:`, `test:`, `ci:`, `chore(deps):` | None |
+
+Renovate uses `chore(deps):` for updates that don't change what the action ships: dev dependencies, GitHub Actions versions and monthly lock file maintenance. Those merge without a release, and their changes go out with the next one. Updates to runtime dependencies, security updates included, use `fix(deps):` and still publish a patch release.
 
 The pull request description becomes the commit body when it is squash-merged. A line that starts with "breaking change", in any letter case, publishes a major release whatever the prefix is. GitHub also wraps long lines, so leave the phrase out entirely unless you want a major release. v2.0.0 was published by mistake this way.
 

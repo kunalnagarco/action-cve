@@ -19,14 +19,14 @@ name: Check for vulnerabilities
 
 on:
   schedule:
-    - cron: '0 9 * * 1-5' # 09:00 UTC, Monday to Friday
+    - cron: '17 9 * * 1-5' # 09:17 UTC, Monday to Friday
   workflow_dispatch: # lets you run it by hand to test
 
 jobs:
   alerts:
     runs-on: ubuntu-latest
     steps:
-      - uses: kunalnagarco/action-cve@v2.0.5
+      - uses: kunalnagarco/action-cve@v2.0.6
         with:
           token: ${{ secrets.PERSONAL_ACCESS_TOKEN }}
           slack_webhook: ${{ secrets.SLACK_WEBHOOK }}
@@ -34,6 +34,8 @@ jobs:
 ```
 
 Pin a full version from the [releases page](https://github.com/kunalnagarco/action-cve/releases). There is no moving `v2` tag. Self-hosted runners must be v2.328.0 or later, because the action uses Node 24.
+
+GitHub delays or skips scheduled runs when Actions is busy, most often at the start of the hour, so pick an odd minute like the example does. A run can still start late.
 
 Every run sends all matching open alerts again. The action does not remember what it sent before, so choose a schedule you are happy to be reminded on.
 
@@ -57,7 +59,7 @@ jobs:
     permissions:
       vulnerability-alerts: read
     steps:
-      - uses: kunalnagarco/action-cve@v2.0.5
+      - uses: kunalnagarco/action-cve@v2.0.6
         with:
           token: ${{ github.token }}
           slack_webhook: ${{ secrets.SLACK_WEBHOOK }}
@@ -73,7 +75,7 @@ steps:
       client-id: ${{ vars.APP_CLIENT_ID }}
       private-key: ${{ secrets.APP_PRIVATE_KEY }}
       owner: ${{ github.repository_owner }}
-  - uses: kunalnagarco/action-cve@v2.0.5
+  - uses: kunalnagarco/action-cve@v2.0.6
     with:
       token: ${{ steps.app-token.outputs.token }}
       org: ${{ github.repository_owner }}
@@ -137,7 +139,7 @@ Nothing is sent unless both `email_from` and `email_list` are set. If the SES an
 
 ## Known limitations
 
-These apply to v2.0.5.
+These apply to v2.0.6.
 
 - **PagerDuty can reject very long lists.** It limits an event to 512 KB, which is roughly 900 alerts. Keep `count` at 800 or below if you use it.
 - **Organization and enterprise messages name one repository in the heading.** The total covers every repository, and each alert lists its own.
